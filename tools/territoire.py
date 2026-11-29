@@ -60,9 +60,12 @@ COUCHE_PARCELLES = {FRANCE: "PCI - Parcelles", INTERNATIONAL: None}
 
 NOM_OSM = "OpenStreetMap"
 NOM_ESRI = "Esri World Imagery"
+NOM_OPENTOPO = "OpenTopoMap"
 
 URI_OSM = ("type=xyz&url=https://tile.openstreetmap.org/%7Bz%7D/%7Bx%7D/%7By%7D.png"
            "&zmax=19&zmin=0&crs=EPSG3857")
+URI_OPENTOPO = ("type=xyz&url=https://tile.opentopomap.org/%7Bz%7D/%7Bx%7D/%7By%7D.png"
+                "&zmax=17&zmin=0&crs=EPSG3857")
 URI_ESRI = ("type=xyz&url=https://server.arcgisonline.com/ArcGIS/rest/services/"
             "World_Imagery/MapServer/tile/%7Bz%7D/%7By%7D/%7Bx%7D"
             "&zmax=19&zmin=0&crs=EPSG3857")
@@ -70,6 +73,7 @@ URI_ESRI = ("type=xyz&url=https://server.arcgisonline.com/ArcGIS/rest/services/"
 #: Mentions obligatoires sur les plans imprimés, par nom de couche de fond.
 ATTRIBUTIONS = {
     NOM_OSM: "© OpenStreetMap contributors",
+    NOM_OPENTOPO: "© OpenStreetMap contributors, SRTM · © OpenTopoMap (CC-BY-SA)",
     COUCHE_BATI[INTERNATIONAL]: "© OpenStreetMap contributors",
     NOM_ESRI: "Esri, Maxar, Earthstar Geographics, and the GIS User Community",
 }

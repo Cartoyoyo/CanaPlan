@@ -33,6 +33,19 @@ ARCH_DIR = "fonds"
 _STREAM_PROVIDERS = ('wms', 'wmts', 'xyz', 'arcgismapserver')
 
 
+# Couches vecteur propres au projet (écrites par CanaTopo)
+_PREFIXES_PROJET = ('Terrain · ', 'Plan DXF · ')
+
+
+def _rang_premier_raster(root):
+    """Rang du premier fond raster de la racine de la légende, ou -1."""
+    for rang, node in enumerate(root.children()):
+        if (isinstance(node, QgsLayerTreeLayer)
+                and isinstance(node.layer(), QgsRasterLayer)):
+            return rang
+    return -1
+
+
 def _safe_name(name):
     """Nom de fichier sûr pour une archive ZIP, dérivé du nom de couche."""
     keep = [c if (c.isalnum() or c in ' -_') else '_' for c in name]
@@ -183,7 +196,11 @@ def restore(project, entries, base_dir):
 
     for entry in entries or []:
         name = entry.get("name") or "Fond de plan"
-        if name in deja_presentes:
+        # Données du projet (relevé CanaTopo, plan DXF) : celles de l'archive
+        # remplacent une couche de même nom, et se placent sur les fonds raster.
+        du_projet = (entry.get("kind") == "vector"
+                     and name.startswith(_PREFIXES_PROJET))
+        if name in deja_presentes and not du_projet:
             continue                    # déjà chargée : on ne duplique pas
 
         if entry.get("kind") == "raster":
@@ -222,11 +239,18 @@ def restore(project, entries, base_dir):
             layer.setMaximumScale(scale.get("maximum", 0.0))
             layer.setScaleBasedVisibility(True)
 
+        rang = -1       # en bas de la légende, sous les groupes EU / EP
+        if du_projet:
+            # L'ancienne couche n'est retirée qu'une fois la nouvelle valide.
+            for ancienne in project.mapLayersByName(name):
+                if root.findLayer(ancienne.id()) in root.children():
+                    project.removeMapLayer(ancienne.id())
+            rang = _rang_premier_raster(root)
+
         project.addMapLayer(layer, False)
         node = QgsLayerTreeLayer(layer)
         node.setItemVisibilityChecked(bool(entry.get("visible", True)))
-        # -1 : en bas de la légende, sous les groupes EU / EP restaurés avant.
-        root.insertChildNode(-1, node)
+        root.insertChildNode(rang, node)
 
     return errors
 

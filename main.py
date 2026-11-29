@@ -265,6 +265,12 @@ class ReseauAssainissementPlugin(QObject):
             self.run_osm_desature,
             checkable=False
         )
+        self.action_dict['opentopomap'] = self._add_action(
+            "config.svg",
+            "OpenTopoMap",
+            self.run_opentopomap,
+            checkable=False
+        )
         # Fonds du monde : proposés quel que soit le territoire du projet.
         for key, label, cb in [
             ('monde_osm',      "OpenStreetMap (monde)",             self.run_monde_osm),
@@ -309,11 +315,16 @@ class ReseauAssainissementPlugin(QObject):
             self.run_import_star_dt,
             checkable=False
         )
-
         self.action_dict['export_stareau'] = self._add_action(
             "config.svg",
             "Exporter au format StaR-Eau",
             self.run_export_stareau,
+            checkable=False
+        )
+        self.action_dict['transfert_canatopo'] = self._add_action(
+            "config.svg",
+            "Transfert CanaTopo",
+            self.run_transfert_canatopo,
             checkable=False
         )
 
@@ -365,7 +376,7 @@ class ReseauAssainissementPlugin(QObject):
             ('grp_ep', ['conduite_ep', 'branchement_ep', 'profil_ep', 'coupe_ep', 'renommer_ep']),
             ('grp_aep', ['conduite_aep', 'branchement_aep', 'appareil_aep', 'profil_aep', 'coupe_aep', 'renommer_aep', 'schemaep']),
             ('grp_etiquettes', ['creer_etiquettes', 'afficher_etiquettes', 'taille_etiquettes', 'forcer_etiquettes', 'affichage_etiquettes', 'annotation']),
-            ('grp_sorties', ['imprimer', 'profil_groupe', 'coupe_transversale', 'cubature', 'coupe_tranchee_composee', 'export_stareau']),
+            ('grp_sorties', ['imprimer', 'profil_groupe', 'coupe_transversale', 'cubature', 'coupe_tranchee_composee', 'export_stareau', 'transfert_canatopo']),
             ('grp_fond', ['fond_projet']),
         ]
         self.submenus = []
@@ -439,6 +450,9 @@ class ReseauAssainissementPlugin(QObject):
         QgsProject.instance().readProject.connect(self.appliquer_territoire)
         QgsProject.instance().cleared.connect(self.appliquer_territoire)
         QgsProject.instance().cleared.connect(self._schemaep_projet_ferme)
+        # Transfert CanaTopo : le serveur ne survit pas au projet servi.
+        QgsProject.instance().readProject.connect(self.fermer_transfert)
+        QgsProject.instance().cleared.connect(self.fermer_transfert)
         self._retranslate()
 
     # --- Territoire (France / International) ---
@@ -449,11 +463,11 @@ class ReseauAssainissementPlugin(QObject):
     # partout : en France, ils s'ajoutent aux fonds français.
     _ACTIONS_FRANCE = ('import_star_dt', 'export_stareau', 'ban_vecteur',
                        'nom_voie', 'pci_parcelles', 'pci_bati', 'ortho_ign',
-                       'osm_desature')
+                       'osm_desature', 'opentopomap')
 
     # Sections du Fond de plan (menu et panneau) : (clé i18n, actions).
     _SECTIONS_FOND = (
-        ('grp_fond_france', ['osm_desature', 'ortho_ign', 'pci_parcelles',
+        ('grp_fond_france', ['osm_desature', 'opentopomap', 'ortho_ign', 'pci_parcelles',
                              'pci_bati', 'ban_vecteur', 'nom_voie']),
         ('grp_fond_international', ['monde_osm', 'monde_esri', 'monde_bati_osm']),
     )
@@ -539,6 +553,14 @@ class ReseauAssainissementPlugin(QObject):
             dlg.close()
             dlg.deleteLater()
         self._stareau_dlg = None
+        # Transfert CanaTopo : arrêter le serveur et fermer la fenêtre.
+        for signal in (QgsProject.instance().readProject,
+                       QgsProject.instance().cleared):
+            try:
+                signal.disconnect(self.fermer_transfert)
+            except (TypeError, RuntimeError) as _err:
+                errlog.ignored(_err, "main.unload:transfert")
+        self.fermer_transfert()
         # SchemAEP : fenêtre et boîte de choix non modales, même raison
         try:
             QgsProject.instance().cleared.disconnect(self._schemaep_projet_ferme)
@@ -1456,6 +1478,11 @@ class ReseauAssainissementPlugin(QObject):
         self._load_wfs_async(nom, [], style_cb=self._style_pci_layer,
                              scale_min=scale_min, insert_cb=insert_cb,
                              restore_extent=(canvas, extent), fetch=fetch)
+
+    def run_opentopomap(self):
+        from .tools import territoire
+        self._add_xyz_international(territoire.NOM_OPENTOPO,
+                                    territoire.URI_OPENTOPO)
 
     def run_monde_osm(self):
         from .tools import territoire
@@ -2750,6 +2777,30 @@ class ReseauAssainissementPlugin(QObject):
             i18n.tr('msg_export_stareau_ok',
                     fichier=os.path.basename(path), detail=detail),
             level=Qgis.MessageLevel.Info, duration=8)
+
+    def run_transfert_canatopo(self):
+        """Ouvre la fenêtre de transfert par QR code (une seule à la fois)."""
+        from qgis.PyQt import sip
+        from .gui.transfert_dialog import ouvrir
+
+        dlg = getattr(self, '_transfert_dlg', None)
+        if dlg is not None and not sip.isdeleted(dlg) and dlg.isVisible():
+            dlg.showNormal()
+            dlg.raise_()
+            dlg.activateWindow()
+            return
+        self.fermer_transfert()
+        self._transfert_dlg = ouvrir(self)
+
+    def fermer_transfert(self, *_args):
+        """Arrête le serveur de transfert et ferme sa fenêtre, s'il y en a."""
+        from qgis.PyQt import sip
+        dlg = getattr(self, '_transfert_dlg', None)
+        self._transfert_dlg = None
+        if dlg is not None and not sip.isdeleted(dlg):
+            dlg.arreter()
+            dlg.close()
+            dlg.deleteLater()
 
     def run_import_star_dt(self):
         from .gui.star_dt_dialog import StarDtDialog

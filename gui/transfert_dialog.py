@@ -189,7 +189,8 @@ def ouvrir(plugin):
     serveur = None
     try:
         serveur = ServeurTransfert(chemin, os.path.dirname(chemin),
-                                   sur_evenement=relais.signaler, duree=DUREE)
+                                   sur_evenement=relais.signaler, duree=DUREE,
+                                   hote=[a for a, _carte in adresses])
         infos = serveur.demarrer()
         dlg = TransfertDialog(plugin, serveur, relais, chemin, infos,
                               adresses, parent)

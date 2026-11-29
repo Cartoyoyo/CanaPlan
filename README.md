@@ -1337,7 +1337,7 @@ pendant que la fenetre est ouverte.
 
 - Les echanges sont chiffres (AES-256-GCM) avec une cle contenue dans le QR
   code, renouvelee a chaque ouverture.
-- Le serveur ecoute sur le reseau local et s'arrete a la fermeture de la
+- Le serveur ecoute seulement sur les adresses du reseau local et s'arrete a la fermeture de la
   fenetre ou apres 10 minutes sans activite.
 - Un fichier recu n'ecrase jamais un fichier existant.
 - Le pare-feu Windows doit autoriser QGIS sur un reseau **prive**.

@@ -737,7 +737,8 @@ def mask_scores(matrix, width, height):
     score_n1 = 0
     score_n2 = 0
     score_n3 = 0
-    assert width == height
+    if width != height:
+        raise ValueError('The matrix must be square')
     qr_size = width
     qr_module_range = range(qr_size)
     dark_module_counter = 0
@@ -1368,7 +1369,8 @@ def find_version(segments, error, eci, micro, is_sa=False):
     :raises: :py:exc:`ValueError` if the content does not fit into a QR Code.
     :rtype: int
     """
-    assert not (eci and micro)
+    if eci and micro:
+        raise ValueError('ECI mode is not available for Micro QR Codes')
     micro_allowed = micro or micro is None
     min_version = consts.VERSION_M1 if micro_allowed else 1
     max_version = consts.VERSION_M4 if micro else 40

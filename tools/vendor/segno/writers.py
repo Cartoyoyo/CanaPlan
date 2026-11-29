@@ -20,7 +20,6 @@ import zlib
 import codecs
 import base64
 import gzip
-from xml.sax.saxutils import quoteattr, escape
 from struct import pack
 from itertools import chain, repeat
 import functools
@@ -42,6 +41,21 @@ __all__ = ('writable', 'write_svg', 'write_png', 'write_eps', 'write_pdf',
 
 # Standard creator name
 CREATOR = 'Segno <https://pypi.org/project/segno/>'
+
+
+def escape(data):
+    # CanaPlan : equivalent local de xml.sax.saxutils.escape
+    return data.replace('&', '&amp;').replace('>', '&gt;').replace('<', '&lt;')
+
+
+def quoteattr(data):
+    # CanaPlan : equivalent local de xml.sax.saxutils.quoteattr
+    data = escape(data).replace('\n', '&#10;').replace('\r', '&#13;').replace('\t', '&#9;')
+    if '"' not in data:
+        return f'"{data}"'
+    if "'" not in data:
+        return f"'{data}'"
+    return '"{}"'.format(data.replace('"', '&quot;'))
 
 
 @contextmanager

@@ -39,7 +39,8 @@ changelog=
          par QR code, chiffre, sur le reseau local, en trois etapes.
          Fond de plan OpenTopoMap. Enregistrer sous en une seule
          fenetre. Couches de releve d'un .bet rechargees a la place des
-         anciennes et au-dessus des fonds raster.
+         anciennes et au-dessus des fonds raster. Le transfert n'ecoute
+         que sur les adresses du reseau local.
     2.4  Cartouche du plan PDF repense : barre d'echelle graduee, nord
          oriente comme la planche, reseaux presents, systeme de coordonnees
          et altitudes NGF-IGN69, date et indice de revision, mini-plan de

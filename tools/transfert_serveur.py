@@ -498,15 +498,18 @@ class _Http(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False     # sous Windows, permettrait le vol du port
 
-    def __init__(self, adresse, proprietaire, etat, silence, transfert):
+    def __init__(self, adresse, proprietaire, etat, silence, transfert,
+                 commun=None):
         self.proprietaire = proprietaire
         self.etat = etat
         self.jeton = etat.jeton
         self.silence = silence
         self.transfert = transfert
-        self.arret = threading.Event()
-        self.fils = set()
-        self.verrou_fils = threading.Lock()
+        # « commun » : premier serveur de la session ; arrêt et fils partagés.
+        self.arret = commun.arret if commun else threading.Event()
+        self.fils = commun.fils if commun else set()
+        self.verrou_fils = (commun.verrou_fils if commun
+                            else threading.Lock())
         super().__init__(adresse, _Requete)
 
     def server_bind(self):
@@ -544,6 +547,48 @@ class _Http(ThreadingHTTPServer):
         pass                        # jamais de trace sur stderr
 
 
+def _adresses_ecoute(hotes):
+    """Adresses d'écoute : locales ou privées uniquement, jamais « toutes »."""
+    if isinstance(hotes, str):
+        hotes = [hotes]
+    resultat = []
+    for texte in hotes:
+        try:
+            adresse = ipaddress.IPv4Address(texte)
+        except (ValueError, TypeError):
+            raise ErreurTransfert("Adresse IPv4 invalide.") from None
+        if adresse.is_unspecified or not (adresse.is_private
+                                          or adresse.is_loopback):
+            raise ErreurTransfert(
+                "Adresse d'écoute refusée : réseau local uniquement.")
+        if str(adresse) not in resultat:
+            resultat.append(str(adresse))
+    if not resultat:
+        raise ErreurTransfert(
+            "Aucune adresse de réseau local : le PC est-il connecté "
+            "au Wi-Fi ?")
+    return resultat
+
+
+def _ouvrir_serveurs(hotes, *args):
+    """Un serveur par adresse, tous sur le même port."""
+    erreur = None
+    for _essai in range(10):    # le port choisi peut être pris ailleurs
+        serveurs = []
+        try:
+            for hote in hotes:
+                port = serveurs[0].server_port if serveurs else 0
+                serveurs.append(_Http(
+                    (hote, port), *args,
+                    commun=serveurs[0] if serveurs else None))
+            return serveurs
+        except OSError as exc:
+            erreur = exc
+            for serveur in serveurs:
+                serveur.server_close()
+    raise erreur
+
+
 def _b64(octets):
     return base64.urlsafe_b64encode(octets).rstrip(b"=").decode("ascii")
 
@@ -551,12 +596,14 @@ def _b64(octets):
 class ServeurTransfert:
     """Sert un fichier .bet et reçoit le retour de la tablette.
 
-    ``hote``, ``delai_socket`` et ``delai_transfert`` sont facultatifs
-    (utiles aux essais) ; ``duree`` est le délai d'inactivité avant arrêt.
+    ``hote`` : adresse ou liste d'adresses du réseau local sur lesquelles
+    écouter (par défaut, ce PC seul). ``delai_socket`` et ``delai_transfert``
+    sont facultatifs (utiles aux essais) ; ``duree`` est le délai
+    d'inactivité avant arrêt.
     """
 
     def __init__(self, chemin_bet, dossier_reception, sur_evenement=None,
-                 duree=600, *, hote="0.0.0.0", delai_socket=DELAI_SOCKET,
+                 duree=600, *, hote="127.0.0.1", delai_socket=DELAI_SOCKET,
                  delai_transfert=DELAI_TRANSFERT):
         self._chemin = os.path.abspath(chemin_bet)
         self._dossier = os.path.abspath(dossier_reception)
@@ -598,22 +645,30 @@ class ServeurTransfert:
                 ) from None
             etat = _Etat(os.path.basename(self._chemin), contenu,
                          self._dossier)
+            hotes = _adresses_ecoute(self._hote)
             try:
-                http = _Http((self._hote, 0), self, etat, self._silence,
-                             self._transfert)
+                serveurs = _ouvrir_serveurs(hotes, self, etat, self._silence,
+                                            self._transfert)
             except OSError as erreur:
                 raise ErreurTransfert(
                     "Impossible d'ouvrir le serveur local : %s" % erreur
                 ) from None
-            http.timeout = _PAS
-            fil = threading.Thread(target=self._boucle, args=(http,),
-                                   name="CanaPlan-transfert", daemon=True)
+            http = serveurs[0]
+            fils = []
+            for rang, serveur in enumerate(serveurs):
+                serveur.timeout = _PAS
+                fils.append(threading.Thread(
+                    target=self._boucle, args=(serveur, rang == 0),
+                    name="CanaPlan-transfert", daemon=True))
             try:
-                fil.start()
+                for fil in fils:
+                    fil.start()
             except RuntimeError as erreur:
-                http.server_close()
+                http.arret.set()
+                for serveur in serveurs:
+                    serveur.server_close()
                 raise ErreurTransfert(str(erreur)) from None
-            self._http, self._fil = http, fil
+            self._http, self._fil = http, fils
             self._infos = {"port": http.server_port, "jeton": etat.jeton,
                            "cle": _b64(etat.cle)}
             return dict(self._infos)
@@ -647,26 +702,28 @@ class ServeurTransfert:
         http.arret.set()
         moi = threading.current_thread()
         limite = time.monotonic() + 5.0
-        if fil is not None and fil is not moi:
-            fil.join(max(0.0, limite - time.monotonic()))
+        for ecoute in fil or []:
+            if ecoute is not moi:
+                ecoute.join(max(0.0, limite - time.monotonic()))
         with http.verrou_fils:
             clients = list(http.fils)
         for client in clients:
             if client is not moi:
                 client.join(max(0.0, limite - time.monotonic()))
 
-    def _boucle(self, http):
+    def _boucle(self, http, surveille):
+        """Écoute une adresse ; seul le premier fil surveille l'inactivité."""
         expire = False
         try:
             while not http.arret.is_set():
                 http.handle_request()       # rend la main au bout de _PAS
-                if http.etat.inactif_depuis(self._duree):
+                if surveille and http.etat.inactif_depuis(self._duree):
                     expire = not http.arret.is_set()
                     break
         except (OSError, ValueError):
             pass
         finally:
-            http.arret.set()
+            http.arret.set()        # une écoute qui s'arrête arrête les autres
             http.server_close()
         if expire:
             self._signaler("expire", {}, http.arret, True)

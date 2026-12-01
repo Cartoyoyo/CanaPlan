@@ -88,11 +88,13 @@ STRUCTURE = [
         _entree('cubature', 'config.svg'),
         _entree('coupe_tranchee_composee', 'profil.svg', 'panel_coupe_tranchee_composee'),
         _entree('export_stareau', 'config.svg', 'panel_export_stareau'),
+        _entree('transfert_canatopo', 'config.svg'),
     ]),
     _dossier('grp_fond', [
         _entree('fond_projet', 'config.svg', 'panel_fond_projet'),
         _dossier('grp_fond_france', [
             _entree('osm_desature', 'config.svg'),
+            _entree('opentopomap', 'config.svg'),
             _entree('ortho_ign', 'config.svg'),
             _entree('pci_parcelles', 'config.svg'),
             _entree('pci_bati', 'config.svg'),
@@ -103,7 +105,6 @@ STRUCTURE = [
         _dossier('grp_fond_international', [
             _entree('monde_osm', 'config.svg'),
             _entree('monde_esri', 'config.svg'),
-            _entree('monde_topo', 'config.svg'),
             _entree('monde_bati_osm', 'config.svg'),
         ]),
     ]),

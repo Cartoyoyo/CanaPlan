@@ -13,7 +13,7 @@
 **Plugin QGIS de dessin topologique de réseaux d'assainissement et d'eau potable — EU / EP / AEP, du tracé terrain à la livraison StaR-Eau**
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.40%2B%20%7C%204.x-green?logo=qgis&logoColor=white)](https://qgis.org)
-[![Version](https://img.shields.io/badge/version-2.4-blue)](#-changelog)
+[![Version](https://img.shields.io/badge/version-2.5-blue)](#-changelog)
 [![Qt](https://img.shields.io/badge/Qt-5%20%7C%206-brightgreen?logo=qt&logoColor=white)](https://qgis.org)
 [![StaR-Eau](https://img.shields.io/badge/StaR--Eau-V2024%20CNIG%2FASTEE-orange)](#-export-star-eau-cnig--astee-v2024)
 [![Langues](https://img.shields.io/badge/langues-FR%20%7C%20EN%20%7C%20ES%20%7C%20PT%20%7C%20DE-purple)](#-langues--languages)
@@ -70,6 +70,7 @@ Du relevé terrain jusqu'à la livraison, un seul outil couvre toute la chaîne 
 - [⌨️ Raccourcis clavier](#-raccourcis-clavier)
 - [📥 Import Star-DT / StaR-Elec](#-import-star-dt--star-elec-dt-dict)
 - [📤 Export StaR-Eau](#-export-star-eau-cnig--astee-v2024)
+- [📲 Transfert CanaTopo](#-transfert-canatopo)
 - [📦 Format de projet .bet](#-format-de-projet-bet)
 - [🌍 Territoire France / International](#-territoire-france--international)
 - [📌 Avertissement d'usage](#-avertissement-dusage)
@@ -284,7 +285,8 @@ etiquettes*, et suit le projet `.bet`.
 |---|---|
 | **Creer un projet avec l'assistant** | Assistant en 4 etapes, navigables librement (Precedent / Suivant) : (1) choix du **territoire** (France / International), recherche d'adresse avec suggestions au fil de la frappe (**BAN** en France, **OpenStreetMap** a l'international, ou le systeme de coordonnees est propose d'apres l'adresse — zone UTM — puis controle) et mini-carte OSM pour situer et ajuster la position du projet ; (2) choix des fonds de plan a charger (France : OSM et Ortho coches par defaut, BAN / Noms de voie / PCI Bati / PCI Parcelles en option ; International : OSM, photo aerienne Esri et bati OSM, tous coches) ; (3) configuration rapide — reseau par defaut, cubature, remblai — en accordeons repliables, memes reglages que le dialogue *Configuration rapide* ; (4) recapitulatif puis creation : applique l'etendue choisie, charge les fonds de plan retenus et enregistre le projet. Accessible depuis le dialogue d'accueil (« Debuter avec l'assistant ») ou directement en tete du menu *Projet*. |
 | **Enregistrer** | Sauvegarde toutes les couches EU/EP dans une archive `.bet` (ZIP contenant un GeoPackage + metadonnees JSON). |
-| **Enregistrer sous** | Choisit un dossier et un nom, cree un fichier `.bet`. |
+| **Enregistrer sous** | Une seule boite de dialogue : choisir ou enregistrer le fichier `.bet`. |
+| **Transfert CanaTopo** | Envoie le projet a une tablette et recoit le releve au retour. Menu *Sorties & Impression*. Voir [la section dediee](#-transfert-canatopo). |
 | **Charger un projet** | Charge un fichier `.bet` (v2 ZIP ou v1 JSON legacy) et restaure les couches, etiquettes et visibilite. |
 | **Importer DXF / DWG** | Convertit un fichier DXF/DWG en couches vectorielles (points, polylignes, polygones). |
 | **Importer Star-DT (GML)** | Lit un ou plusieurs fichiers GML Star-DT / StaR-Elec (standard DT-DICT, reseaux enterres) et cree les couches points / polylignes / polygones correspondantes, filtrees par type d'objet. Selection multiple et glisser-deposer. Voir la section dediee ci-dessous. Sans rapport avec StaR-Eau : Star-DT decrit les reseaux pour les declarations de travaux, StaR-Eau decrit le patrimoine eau / assainissement. |
@@ -622,6 +624,7 @@ le DXF ne s'ouvre plus tout seul.
 | **PCI Vecteur Bati** | Charge les batiments (BD TOPO) sur l'emprise courante. |
 | **Ortho IGN (BD ORTHO nationale)** | Ajoute le flux d'orthophotographie BD ORTHO de l'IGN, disponible sur toute la France (remplace l'ancien fond regional CRAIG limite a un millesime). |
 | **OSM Desature** | Ajoute un fond OpenStreetMap desature. |
+| **OpenTopoMap** | Ajoute le fond topographique OpenTopoMap (CC-BY-SA). |
 | **OpenStreetMap (monde)** | Fond OpenStreetMap standard, disponible partout. |
 | **Photo aerienne Esri (monde)** | Esri World Imagery, affichee a l'echelle du chantier. |
 | **Bati OpenStreetMap (monde)** | Batiments OSM (Overpass) sur l'emprise de la carte, ecrits dans le systeme du projet : c'est le bati des branchements automatiques hors de France. |
@@ -1319,6 +1322,30 @@ destinataire exige un import PostGIS strict ou la colonne est `NOT NULL`.
 
 ---
 
+## 📲 Transfert CanaTopo
+
+Echange d'un projet `.bet` par le Wi-Fi entre CanaPlan et **CanaTopo**,
+application Android de releve topographique du meme auteur (non publiee a ce
+jour). Aucun serveur externe : le PC ouvre un petit serveur local, seulement
+pendant que la fenetre est ouverte.
+
+1. **Scanner** : le bouton enregistre le projet puis affiche un QR code. La
+   tablette le scanne et recoit le projet.
+2. **Terrain** : le releve se fait sans reseau.
+3. **Retour** : rouvrir la fenetre, scanner depuis la tablette « Renvoyer au
+   PC », puis « Ouvrir le releve ».
+
+- Les echanges sont chiffres (AES-256-GCM) avec une cle contenue dans le QR
+  code, renouvelee a chaque ouverture.
+- Le serveur ecoute seulement sur les adresses du reseau local et s'arrete a la fermeture de la
+  fenetre ou apres 10 minutes sans activite.
+- Un fichier recu n'ecrase jamais un fichier existant.
+- Le pare-feu Windows doit autoriser QGIS sur un reseau **prive**.
+- Le QR code est produit par [segno](https://github.com/heuer/segno)
+  (licence BSD, fournie dans `tools/vendor/segno/`).
+
+---
+
 ## 📦 Format de projet .bet
 
 Le fichier `.bet` est une archive ZIP contenant :
@@ -1878,6 +1905,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
+| **2.5** | **Transfert CanaTopo** par QR code (trois etapes, chiffre, reseau local) — fond **OpenTopoMap** — **Enregistrer sous** en une seule fenetre — couches de releve rechargees a la place des anciennes et au-dessus des fonds raster |
 | **2.4** | **Cartouche** repensé (barre d'échelle, nord, réseaux, références, indice, mini-plan de situation) — **fonds indisponibles** : nouvel essai puis choix sans fond / réessayer dans 2 min — **fenêtre de suivi de l'export** chronométrée — cadrage automatique sans planche tête en bas, planches réparties et moins nombreuses — **onglet Interface** (panneau coloré, ordre des entrées) — étiquettes qui évitent les conduites — Magic Box : portée réglable — fenêtre d'export compacte, cubature par réseau — correctifs : robinets AEP du mauvais côté sur les planches tournées, outil actif et tableau de saisie cassés après enregistrement ou chargement du `.bet`, choix du dossier masqué dans l'assistant en mode International, branchements AEP sans repère sur le profil en long |
 | **2.3** | **SchemAEP** : schéma de pièces de chaque nœud AEP, pré-rempli depuis les conduites et le type du nœud, contrôle des assemblages et nomenclature, rangé dans le `.bet` (table `schema_aep`), copier / coller entre nœuds, bouton dans Renseigner, pages PDF « 6 schémas par A4 » et SVG à l'export, nomenclature du chantier — **Tableau de saisie** : compteurs AEP en départ ou arrivée de la chaîne PENTE — SchemAEP en 5 langues — cadrage automatique : moins de planches à grande échelle — correctifs : branchements AEP absents des profils en long après la coupe de leur conduite, symboles AEP masqués dans le DXF, options d'étiquettes ignorées au PDF |
 | **2.2** | **Réseau AEP (eau potable)** : troisième réseau complet, symboles StaR-Eau, nœuds typés, robinets de branchement, fil d'eau par la couverture, profils / cubature / coupes / plans / export StaR-Eau « EAU » — **Magic Box** : branchements automatiques par parcelle, bâti ou numéro, avec aperçu — correctifs : conduite de longueur nulle en fin de tracé, coupe d'une conduite dans un projet GeoPackage (clé `fid` dupliquée) |
@@ -1899,6 +1927,16 @@ CanaPlan/
 
 <details>
 <summary>Détail complet des versions</summary>
+
+### 2.5
+
+- **Transfert CanaTopo** : nouveau bouton sous l'export StaR-Eau. Envoi du
+  projet `.bet` a une tablette par QR code, retour du releve, echanges chiffres
+  sur le reseau local.
+- **Fond de plan** : OpenTopoMap dans la section France.
+- **Enregistrer sous** : une seule boite de dialogue.
+- **Chargement d'un `.bet`** : les couches « Terrain · » et « Plan DXF · »
+  remplacent les couches de meme nom et se placent au-dessus des fonds raster.
 
 ### 2.4
 

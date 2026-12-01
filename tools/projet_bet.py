@@ -16,7 +16,7 @@ from qgis.PyQt import sip
 
 from . import i18n
 from . import territoire
-from qgis.PyQt.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDialog, QApplication
+from qgis.PyQt.QtWidgets import QFileDialog, QMessageBox, QProgressDialog, QApplication
 from . import errlog
 from qgis.core import Qgis
 
@@ -229,24 +229,29 @@ def current_bet_name():
 
 
 def _ask_bet_path(iface):
-    """Demande dossier + nom et retourne (gpkg_temp_path, bet_path) ou (None, None)."""
-    proj_dir = QFileDialog.getExistingDirectory(
+    """Boîte « Enregistrer sous » ; retourne (gpkg_temp_path, bet_path) ou (None, None)."""
+    start_dir = project_dir() or os.path.expanduser("~")
+    bet_path, _ = QFileDialog.getSaveFileName(
         iface.mainWindow(),
-        i18n.tr('pb_dossier_sauvegarde'),
-        project_dir())
-    if not proj_dir:
+        i18n.tr('enregistrer_projet_sous'),
+        os.path.join(start_dir, (current_bet_name() or "projet") + ".bet"),
+        i18n.tr('filtre_projet'))
+    if not bet_path:
         return None, None
 
-    default_name = os.path.basename(proj_dir) or "projet"
-    proj_name, ok = QInputDialog.getText(
-        iface.mainWindow(),
-        i18n.tr('pb_nom_projet'), i18n.tr('pb_nom'), text=default_name)
-    if not ok or not proj_name.strip():
-        return None, None
+    if not bet_path.lower().endswith(".bet"):
+        bet_path += ".bet"
+        # La boîte n'a pas pu confirmer l'écrasement de ce nom complété.
+        if os.path.exists(bet_path):
+            reply = QMessageBox.question(
+                iface.mainWindow(), i18n.tr('enregistrer_projet_sous'),
+                i18n.tr('pt_fichier_existe', chemin=bet_path),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                return None, None
 
-    proj_name = proj_name.strip()
-    gpkg_temp = os.path.join(proj_dir, f"{proj_name}_tmp.gpkg")
-    bet_path  = os.path.join(proj_dir, f"{proj_name}.bet")
+    gpkg_temp = os.path.splitext(bet_path)[0] + "_tmp.gpkg"
     return gpkg_temp, bet_path
 
 
@@ -671,7 +676,7 @@ def save_projet(plugin, iface):
 
 
 def save_projet_sous(plugin, iface):
-    """Enregistrer sous — demande toujours le dossier et le nom."""
+    """Enregistrer sous — demande toujours le fichier .bet de destination."""
     gpkg_temp, bet_path = _ask_bet_path(iface)
     if not bet_path:
         return

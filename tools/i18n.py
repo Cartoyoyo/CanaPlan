@@ -6232,91 +6232,382 @@ TR = {
     #  cas ; le français devient donc une traduction comme les autres.
     # ─────────────────────────────────────────────────────────────────────
     'dx_titre': {
-        'fr': "Convertisseur DAO → SIG", 'en': "CAD to GIS Converter",
-        'es': "Conversor CAD → SIG", 'pt': "Conversor CAD → SIG",
-        'de': "CAD-nach-GIS-Konverter",
+        'fr': "Importer un DXF", 'en': "Import a DXF",
+        'es': "Importar un DXF", 'pt': "Importar um DXF",
+        'de': "DXF importieren",
     },
     'dx_entree': {
-        'fr': "Fichier DAO d'entrée (DXF/DWG)", 'en': "Input CAD (DXF/DWG)",
-        'es': "Archivo CAD de entrada (DXF/DWG)",
-        'pt': "Ficheiro CAD de entrada (DXF/DWG)",
-        'de': "CAD-Eingabedatei (DXF/DWG)",
+        'fr': "Fichier DXF", 'en': "DXF file", 'es': "Archivo DXF",
+        'pt': "Ficheiro DXF", 'de': "DXF-Datei",
     },
     'dx_parcourir': {
-        'fr': "Parcourir", 'en': "Browse", 'es': "Examinar",
-        'pt': "Procurar", 'de': "Durchsuchen",
+        'fr': "Parcourir…", 'en': "Browse…", 'es': "Examinar…",
+        'pt': "Procurar…", 'de': "Durchsuchen…",
     },
-    'dx_scanner': {
-        'fr': "Analyser les calques", 'en': "Scan Layers",
-        'es': "Analizar las capas", 'pt': "Analisar as camadas",
-        'de': "Layer scannen",
+    'dx_deposer': {
+        'fr': "ou glissez un fichier .dxf sur la fenêtre",
+        'en': "or drop a .dxf file on the window",
+        'es': "o arrastre un archivo .dxf a la ventana",
+        'pt': "ou largue um ficheiro .dxf na janela",
+        'de': "oder eine .dxf-Datei auf das Fenster ziehen",
     },
-    'dx_noms_calques': {
-        'fr': "Noms de calques (CSV, remplis depuis l'aperçu)",
-        'en': "Layer names (CSV, auto-filled from preview)",
-        'es': "Nombres de capas (CSV, rellenados desde la vista previa)",
-        'pt': "Nomes de camadas (CSV, preenchidos a partir da pré-visualização)",
-        'de': "Layernamen (CSV, aus der Vorschau übernommen)",
+    'dx_calques': {
+        'fr': "Calques à importer", 'en': "Layers to import",
+        'es': "Capas a importar", 'pt': "Camadas a importar",
+        'de': "Zu importierende Layer",
     },
-    'dx_tout_selectionner': {
-        'fr': "Tout sélectionner", 'en': "Select All", 'es': "Seleccionar todo",
-        'pt': "Selecionar tudo", 'de': "Alle auswählen",
+    'dx_col_calque': {
+        'fr': "Calque", 'en': "Layer", 'es': "Capa", 'pt': "Camada",
+        'de': "Layer",
     },
-    'dx_effacer': {
-        'fr': "Effacer", 'en': "Clear", 'es': "Borrar", 'pt': "Limpar",
-        'de': "Leeren",
+    'dx_col_couleur': {
+        'fr': "Couleur", 'en': "Colour", 'es': "Color", 'pt': "Cor",
+        'de': "Farbe",
     },
-    'dx_apercu_calques': {
-        'fr': "Aperçu des calques", 'en': "Layer Preview",
-        'es': "Vista previa de las capas", 'pt': "Pré-visualização das camadas",
-        'de': "Layer-Vorschau",
+    'dx_col_entite': {
+        'fr': "Entité", 'en': "Entity", 'es': "Entidad", 'pt': "Entidade",
+        'de': "Element",
     },
-    'dx_epsg_source': {
-        'fr': "EPSG source", 'en': "Source EPSG", 'es': "EPSG de origen",
-        'pt': "EPSG de origem", 'de': "Quell-EPSG",
+    'dx_col_nombre': {
+        'fr': "Nb", 'en': "No.", 'es': "N.º", 'pt': "N.º", 'de': "Anz.",
     },
-    'dx_epsg_cible': {
-        'fr': "EPSG cible (facultatif)", 'en': "Target EPSG (optional)",
-        'es': "EPSG de destino (opcional)", 'pt': "EPSG de destino (opcional)",
-        'de': "Ziel-EPSG (optional)",
+    'dx_ent_ligne': {
+        'fr': "Ligne", 'en': "Line", 'es': "Línea", 'pt': "Linha", 'de': "Linie",
     },
-    'dx_blocs': {
-        'fr': "Traitement des blocs", 'en': "Block handling",
-        'es': "Tratamiento de los bloques", 'pt': "Tratamento dos blocos",
-        'de': "Blockbehandlung",
+    'dx_ent_polyligne': {
+        'fr': "Polyligne", 'en': "Polyline", 'es': "Polilínea",
+        'pt': "Polilinha", 'de': "Polylinie",
     },
-    'dx_tol_fusion': {
-        'fr': "Tolérance de fusion des lignes", 'en': "Line-merge tolerance",
-        'es': "Tolerancia de fusión de líneas",
-        'pt': "Tolerância de fusão de linhas",
-        'de': "Toleranz für Linienverschmelzung",
+    'dx_ent_arc': {
+        'fr': "Arc / cercle", 'en': "Arc / circle", 'es': "Arco / círculo",
+        'pt': "Arco / círculo", 'de': "Bogen / Kreis",
     },
-    'dx_tol_spline': {
-        'fr': "Tolérance des splines", 'en': "Spline tolerance",
-        'es': "Tolerancia de las splines", 'pt': "Tolerância das splines",
-        'de': "Spline-Toleranz",
+    'dx_ent_courbe': {
+        'fr': "Courbe", 'en': "Curve", 'es': "Curva", 'pt': "Curva",
+        'de': "Kurve",
+    },
+    'dx_ent_texte': {
+        'fr': "Texte", 'en': "Text", 'es': "Texto", 'pt': "Texto", 'de': "Text",
+    },
+    'dx_ent_bloc': {
+        'fr': "Bloc", 'en': "Block", 'es': "Bloque", 'pt': "Bloco",
+        'de': "Block",
+    },
+    'dx_ent_hachure': {
+        'fr': "Hachure", 'en': "Hatch", 'es': "Sombreado", 'pt': "Tracejado",
+        'de': "Schraffur",
+    },
+    'dx_ent_cote': {
+        'fr': "Cote", 'en': "Dimension", 'es': "Cota", 'pt': "Cota",
+        'de': "Bemaßung",
+    },
+    'dx_ent_rappel': {
+        'fr': "Ligne de rappel", 'en': "Leader", 'es': "Directriz",
+        'pt': "Chamada", 'de': "Führungslinie",
+    },
+    'dx_ent_point': {
+        'fr': "Point", 'en': "Point", 'es': "Punto", 'pt': "Ponto", 'de': "Punkt",
+    },
+    'dx_ent_surface': {
+        'fr': "Surface", 'en': "Face", 'es': "Cara", 'pt': "Face",
+        'de': "Fläche",
+    },
+    'dx_ent_multiligne': {
+        'fr': "Multiligne", 'en': "Multiline", 'es': "Multilínea",
+        'pt': "Multilinha", 'de': "Multilinie",
+    },
+    'dx_coul_rouge': {
+        'fr': "rouge", 'en': "red", 'es': "rojo", 'pt': "vermelho", 'de': "rot",
+    },
+    'dx_coul_orange': {
+        'fr': "orange", 'en': "orange", 'es': "naranja", 'pt': "laranja",
+        'de': "orange",
+    },
+    'dx_coul_jaune': {
+        'fr': "jaune", 'en': "yellow", 'es': "amarillo", 'pt': "amarelo",
+        'de': "gelb",
+    },
+    'dx_coul_vert': {
+        'fr': "vert", 'en': "green", 'es': "verde", 'pt': "verde", 'de': "grün",
+    },
+    'dx_coul_cyan': {
+        'fr': "cyan", 'en': "cyan", 'es': "cian", 'pt': "ciano", 'de': "cyan",
+    },
+    'dx_coul_bleu': {
+        'fr': "bleu", 'en': "blue", 'es': "azul", 'pt': "azul", 'de': "blau",
+    },
+    'dx_coul_violet': {
+        'fr': "violet", 'en': "purple", 'es': "violeta", 'pt': "violeta",
+        'de': "violett",
+    },
+    'dx_coul_magenta': {
+        'fr': "magenta", 'en': "magenta", 'es': "magenta", 'pt': "magenta",
+        'de': "magenta",
+    },
+    'dx_coul_blanc': {
+        'fr': "blanc", 'en': "white", 'es': "blanco", 'pt': "branco",
+        'de': "weiß",
+    },
+    'dx_coul_gris': {
+        'fr': "gris", 'en': "grey", 'es': "gris", 'pt': "cinzento",
+        'de': "grau",
+    },
+    'dx_coul_noir': {
+        'fr': "noir", 'en': "black", 'es': "negro", 'pt': "preto",
+        'de': "schwarz",
+    },
+    'dx_importer_objets': {
+        'fr': "Importer {n} objet(s)", 'en': "Import {n} object(s)",
+        'es': "Importar {n} objeto(s)", 'pt': "Importar {n} objeto(s)",
+        'de': "{n} Objekt(e) importieren",
+    },
+    'dx_filtrage': {
+        'fr': "Préparation de la sélection…", 'en': "Preparing the selection…",
+        'es': "Preparando la selección…", 'pt': "A preparar a seleção…",
+        'de': "Auswahl wird vorbereitet…",
+    },
+    'dx_blocs_calques': {
+        'fr': "Un calque entièrement décoché n'est pas importé, même pour ses "
+              "objets contenus dans un bloc coché.",
+        'en': "A fully unchecked layer is not imported, including its objects "
+              "inside a checked block.",
+        'es': "Una capa totalmente desmarcada no se importa, ni siquiera sus "
+              "objetos dentro de un bloque marcado.",
+        'pt': "Uma camada totalmente desmarcada não é importada, mesmo os seus "
+              "objetos dentro de um bloco marcado.",
+        'de': "Ein vollständig abgewählter Layer wird nicht importiert, auch "
+              "nicht seine Objekte in einem gewählten Block.",
+    },
+    'dx_nouveau_gpkg': {
+        'fr': "Un GeoPackage de ce nom existe déjà : nouveau fichier {f}.",
+        'en': "A GeoPackage with this name already exists: new file {f}.",
+        'es': "Ya existe un GeoPackage con este nombre: nuevo archivo {f}.",
+        'pt': "Já existe um GeoPackage com este nome: novo ficheiro {f}.",
+        'de': "Ein GeoPackage dieses Namens existiert bereits: neue Datei {f}.",
+    },
+    'dx_filtrer': {
+        'fr': "Filtrer…", 'en': "Filter…", 'es': "Filtrar…",
+        'pt': "Filtrar…", 'de': "Filtern…",
+    },
+    'dx_tous': {
+        'fr': "Tous", 'en': "All", 'es': "Todas", 'pt': "Todas",
+        'de': "Alle",
+    },
+    'dx_aucun': {
+        'fr': "Aucun", 'en': "None", 'es': "Ninguna", 'pt': "Nenhuma",
+        'de': "Keine",
+    },
+    'dx_inverser': {
+        'fr': "Inverser", 'en': "Invert", 'es': "Invertir", 'pt': "Inverter",
+        'de': "Umkehren",
+    },
+    'dx_systeme': {
+        'fr': "Système de coordonnées du fichier",
+        'en': "File coordinate system",
+        'es': "Sistema de coordenadas del archivo",
+        'pt': "Sistema de coordenadas do ficheiro",
+        'de': "Koordinatensystem der Datei",
+    },
+    'dx_detecte': {
+        'fr': "détecté", 'en': "detected", 'es': "detectado",
+        'pt': "detetado", 'de': "erkannt",
+    },
+    'dx_non_detecte': {
+        'fr': "Système non détecté : à choisir",
+        'en': "Not detected: please choose",
+        'es': "No detectado: elíjalo",
+        'pt': "Não detetado: escolha",
+        'de': "Nicht erkannt: bitte wählen",
+    },
+    'dx_sortie': {
+        'fr': "Sortie", 'en': "Output", 'es': "Salida", 'pt': "Saída",
+        'de': "Ausgabe",
+    },
+    'dx_avancees': {
+        'fr': "Options avancées", 'en': "Advanced options",
+        'es': "Opciones avanzadas", 'pt': "Opções avançadas",
+        'de': "Erweiterte Optionen",
+    },
+    'dx_apercu': {
+        'fr': "Aperçu", 'en': "Preview", 'es': "Vista previa",
+        'pt': "Pré-visualização", 'de': "Vorschau",
+    },
+    'dx_apercu_aide': {
+        'fr': "molette = zoom · glisser = déplacer · double-clic = ajuster",
+        'en': "wheel = zoom · drag = pan · double-click = fit",
+        'es': "rueda = zoom · arrastrar = desplazar · doble clic = ajustar",
+        'pt': "roda = zoom · arrastar = deslocar · duplo clique = ajustar",
+        'de': "Rad = Zoom · Ziehen = Verschieben · Doppelklick = Anpassen",
+    },
+    'dx_apercu_vide': {
+        'fr': "Choisissez un fichier DXF pour voir son plan ici.",
+        'en': "Pick a DXF file to see its drawing here.",
+        'es': "Elija un archivo DXF para ver su plano aquí.",
+        'pt': "Escolha um ficheiro DXF para ver o desenho aqui.",
+        'de': "DXF-Datei wählen, um den Plan hier zu sehen.",
+    },
+    'dx_apercu_partiel': {
+        'fr': "Aperçu partiel : le plan est très dense, seuls les premiers "
+              "objets sont dessinés (l'import, lui, est complet).",
+        'en': "Partial preview: the drawing is very dense, only the first "
+              "objects are drawn (the import itself is complete).",
+        'es': "Vista previa parcial: el plano es muy denso, solo se dibujan "
+              "los primeros objetos (la importación es completa).",
+        'pt': "Pré-visualização parcial: o desenho é muito denso, só os "
+              "primeiros objetos são desenhados (a importação é completa).",
+        'de': "Teilvorschau: Der Plan ist sehr dicht, nur die ersten Objekte "
+              "werden gezeichnet (der Import ist vollständig).",
+    },
+    'dx_hors_cadre': {
+        'fr': "{n} élément(s) de dessin très éloigné(s) du plan : ignoré(s) pour "
+              "le cadrage de l'aperçu (l'import les conserve).",
+        'en': "{n} drawing element(s) very far from the drawing: ignored when "
+              "framing the preview (the import keeps them).",
+        'es': "{n} elemento(s) de dibujo muy alejado(s) del plano: ignorado(s) "
+              "para encuadrar la vista previa (la importación los conserva).",
+        'pt': "{n} elemento(s) de desenho muito afastado(s): ignorado(s) no "
+              "enquadramento da pré-visualização (a importação mantém-nos).",
+        'de': "{n} Zeichnungselement(e) weit außerhalb des Plans: beim "
+              "Einpassen der Vorschau ignoriert (der Import behält sie).",
+    },
+    'dx_resume': {
+        'fr': "{nc} calque(s) · {no} objet(s)",
+        'en': "{nc} layer(s) · {no} object(s)",
+        'es': "{nc} capa(s) · {no} objeto(s)",
+        'pt': "{nc} camada(s) · {no} objeto(s)",
+        'de': "{nc} Layer · {no} Objekt(e)",
+    },
+    'dx_etendue': {
+        'fr': "Étendue : X {x0} → {x1} · Y {y0} → {y1}",
+        'en': "Extent: X {x0} → {x1} · Y {y0} → {y1}",
+        'es': "Extensión: X {x0} → {x1} · Y {y0} → {y1}",
+        'pt': "Extensão: X {x0} → {x1} · Y {y0} → {y1}",
+        'de': "Ausdehnung: X {x0} → {x1} · Y {y0} → {y1}",
+    },
+    'dx_selection': {
+        'fr': "{n} sur {total} sélectionné(s)",
+        'en': "{n} of {total} selected",
+        'es': "{n} de {total} seleccionada(s)",
+        'pt': "{n} de {total} selecionada(s)",
+        'de': "{n} von {total} ausgewählt",
+    },
+    'dx_lecture': {
+        'fr': "Lecture du DXF…", 'en': "Reading the DXF…",
+        'es': "Leyendo el DXF…", 'pt': "A ler o DXF…",
+        'de': "DXF wird gelesen…",
+    },
+    'dx_fichier_introuvable': {
+        'fr': "Fichier introuvable : {p}", 'en': "File not found: {p}",
+        'es': "Archivo no encontrado: {p}", 'pt': "Ficheiro não encontrado: {p}",
+        'de': "Datei nicht gefunden: {p}",
+    },
+    'dx_pas_dxf': {
+        'fr': "Seuls les fichiers .dxf sont acceptés (enregistrez le DWG en DXF "
+              "depuis votre logiciel de dessin).",
+        'en': "Only .dxf files are accepted (save the DWG as DXF from your "
+              "drawing software).",
+        'es': "Solo se aceptan archivos .dxf (guarde el DWG como DXF desde su "
+              "programa de dibujo).",
+        'pt': "Só são aceites ficheiros .dxf (guarde o DWG como DXF no seu "
+              "programa de desenho).",
+        'de': "Nur .dxf-Dateien werden akzeptiert (DWG in Ihrer Zeichensoftware "
+              "als DXF speichern).",
+    },
+    'dx_lecture_echec': {
+        'fr': "Lecture du DXF impossible : {e}",
+        'en': "Could not read the DXF: {e}",
+        'es': "No se pudo leer el DXF: {e}",
+        'pt': "Não foi possível ler o DXF: {e}",
+        'de': "DXF konnte nicht gelesen werden: {e}",
+    },
+    'dx_sans_ezdxf': {
+        'fr': "Bibliothèque ezdxf absente : liste des calques par GDAL, sans "
+              "aperçu du plan.",
+        'en': "ezdxf library missing: layer list through GDAL, no drawing "
+              "preview.",
+        'es': "Falta la biblioteca ezdxf: lista de capas por GDAL, sin vista "
+              "previa del plano.",
+        'pt': "Falta a biblioteca ezdxf: lista de camadas por GDAL, sem "
+              "pré-visualização do desenho.",
+        'de': "ezdxf-Bibliothek fehlt: Layerliste über GDAL, keine "
+              "Planvorschau.",
+    },
+    'dx_sortie_manquante': {
+        'fr': "Indiquez le dossier de sortie.",
+        'en': "Please specify the output folder.",
+        'es': "Indique la carpeta de salida.",
+        'pt': "Indique a pasta de saída.",
+        'de': "Bitte den Ausgabeordner angeben.",
+    },
+    'dx_dossier_sortie': {
+        'fr': "Dossier de sortie", 'en': "Output folder",
+        'es': "Carpeta de salida", 'pt': "Pasta de saída",
+        'de': "Ausgabeordner",
+    },
+    'dx_fichier_cree': {
+        'fr': "Fichier créé : {f}", 'en': "File created: {f}",
+        'es': "Archivo creado: {f}", 'pt': "Ficheiro criado: {f}",
+        'de': "Erzeugte Datei: {f}",
+    },
+    'dx_importer_n': {
+        'fr': "Importer {n} calque(s)", 'en': "Import {n} layer(s)",
+        'es': "Importar {n} capa(s)", 'pt': "Importar {n} camada(s)",
+        'de': "{n} Layer importieren",
+    },
+    'dx_importer': {
+        'fr': "Importer", 'en': "Import", 'es': "Importar",
+        'pt': "Importar", 'de': "Importieren",
+    },
+    'dx_fermer': {
+        'fr': "Fermer", 'en': "Close", 'es': "Cerrar", 'pt': "Fechar",
+        'de': "Schließen",
+    },
+    'dx_journal': {
+        'fr': "Journal", 'en': "Log", 'es': "Registro", 'pt': "Registo",
+        'de': "Protokoll",
+    },
+    'dx_pret': {
+        'fr': "Prêt", 'en': "Ready", 'es': "Listo", 'pt': "Pronto",
+        'de': "Bereit",
+    },
+    'dx_fin_titre': {
+        'fr': "Import terminé", 'en': "Import finished",
+        'es': "Importación terminada", 'pt': "Importação concluída",
+        'de': "Import abgeschlossen",
+    },
+    'dx_fin_texte': {
+        'fr': "Import terminé : {n} couche(s) ajoutée(s) au projet.",
+        'en': "Import finished: {n} layer(s) added to the project.",
+        'es': "Importación terminada: {n} capa(s) añadida(s) al proyecto.",
+        'pt': "Importação concluída: {n} camada(s) adicionada(s) ao projeto.",
+        'de': "Import abgeschlossen: {n} Layer zum Projekt hinzugefügt.",
+    },
+    'dx_fin_vide': {
+        'fr': "Import terminé, mais aucune couche n'a été créée. Consultez le journal.",
+        'en': "Import finished, but no layer was created. Check the log.",
+        'es': "Importación terminada, pero no se creó ninguna capa. Consulte el registro.",
+        'pt': "Importação concluída, mas nenhuma camada foi criada. Consulte o registo.",
+        'de': "Import abgeschlossen, aber es wurde kein Layer erstellt. Protokoll prüfen.",
+    },
+    'dx_zoomer': {
+        'fr': "Zoomer sur l'emprise", 'en': "Zoom to extent",
+        'es': "Zoom a la extensión", 'pt': "Ampliar à extensão",
+        'de': "Auf Ausdehnung zoomen",
+    },
+    'dx_termine': {
+        'fr': "Import terminé.", 'en': "Import finished.",
+        'es': "Importación terminada.", 'pt': "Importação concluída.",
+        'de': "Import abgeschlossen.",
     },
     'dx_pilote': {
-        'fr': "Pilote de sortie", 'en': "Output driver",
-        'es': "Controlador de salida", 'pt': "Controlador de saída",
-        'de': "Ausgabetreiber",
+        'fr': "Format de sortie", 'en': "Output format",
+        'es': "Formato de salida", 'pt': "Formato de saída",
+        'de': "Ausgabeformat",
     },
     'dx_gpkg_sortie': {
         'fr': "GeoPackage de sortie (GPKG)", 'en': "Output GeoPackage (GPKG)",
         'es': "GeoPackage de salida (GPKG)", 'pt': "GeoPackage de saída (GPKG)",
         'de': "Ausgabe-GeoPackage (GPKG)",
-    },
-    'dx_convertisseur_dwg': {
-        'fr': "Convertisseur DWG préféré", 'en': "DWG converter preference",
-        'es': "Conversor DWG preferido", 'pt': "Conversor DWG preferido",
-        'de': "Bevorzugter DWG-Konverter",
-    },
-    'dx_version_dxf': {
-        'fr': "Version DXF pour la conversion DWG",
-        'en': "DXF version for DWG conversion",
-        'es': "Versión DXF para la conversión DWG",
-        'pt': "Versão DXF para a conversão DWG",
-        'de': "DXF-Version für die DWG-Konvertierung",
     },
     'dx_options': {
         'fr': "Options", 'en': "Options", 'es': "Opciones", 'pt': "Opções",
@@ -6363,14 +6654,10 @@ TR = {
         'es': "Juego de caracteres:", 'pt': "Conjunto de carateres:",
         'de': "Zeichensatz:",
     },
-    'dx_lancer': {
-        'fr': "Lancer", 'en': "Run", 'es': "Ejecutar", 'pt': "Executar",
-        'de': "Starten",
-    },
     'dx_choisir_fichier': {
-        'fr': "Choisir le fichier DAO", 'en': "Select CAD file",
-        'es': "Elegir el archivo CAD", 'pt': "Escolher o ficheiro CAD",
-        'de': "CAD-Datei wählen",
+        'fr': "Choisir le fichier DXF", 'en': "Select DXF file",
+        'es': "Elegir el archivo DXF", 'pt': "Escolher o ficheiro DXF",
+        'de': "DXF-Datei wählen",
     },
     'dx_gpkg_sortie_titre': {
         'fr': "GeoPackage de sortie", 'en': "Output GeoPackage",

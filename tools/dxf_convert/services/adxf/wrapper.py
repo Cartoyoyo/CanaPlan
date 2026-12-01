@@ -18,7 +18,28 @@ from .fnc4all import (
 )
 from .qt_compat import QGIS_VERSION_INT
 from .clsDXFTools import EineDXF, ProjDaten4Dat
-from .... import errlog
+from .... import errlog, i18n
+
+
+def suffixe_libre(dossier, kern, ecraser):
+    """Suffixe « _2 », « _3 »… quand le GPKG existe et ne doit pas être écrasé.
+
+    Le moteur ajoute à un GPKG existant : les calques d'un import précédent
+    reviendraient avec la nouvelle sélection.
+    """
+    if ecraser or not os.path.exists(os.path.join(dossier, kern + '.gpkg')):
+        return ""
+    n = 2
+    while os.path.exists(os.path.join(dossier, "%s_%d.gpkg" % (kern, n))):
+        n += 1
+    return "_%d" % n
+
+
+def _retirer_groupe(racine, nom):
+    for node in list(racine.children()):
+        if str(type(node)) == "<class 'qgis._core.QgsLayerTreeGroup'>":
+            if node.name() == nom:
+                racine.removeChildNode(node)
 
 
 class UIAdapter:
@@ -116,21 +137,26 @@ def run_adxf_import(
         AktList, AktOpt, ProjektName, Kern = ProjDaten4Dat(
             dxf_path, False, by_layer, True, out_form)
 
-        # Remove any pre-existing group with the same name
         rNode = QgsProject.instance().layerTreeRoot()
-        for node in list(rNode.children()):
-            if str(type(node)) == "<class 'qgis._core.QgsLayerTreeGroup'>":
-                if node.name() == ProjektName:
-                    rNode.removeChildNode(node)
 
-        # Overwrite existing GPKG if requested
-        if overwrite and out_form == "GPKG":
+        if out_form == "GPKG":
             candidate = out_dir + Kern + '.gpkg'
-            if os.path.exists(candidate):
+            # Overwrite existing GPKG if requested
+            if overwrite and os.path.exists(candidate):
+                _retirer_groupe(rNode, ProjektName)
                 try:
                     os.remove(candidate)
                 except Exception as _err:
                     errlog.ignored(_err, "wrapper.run_adxf_import:132")
+            # toujours là (à conserver, ou verrouillé) : nouveau fichier
+            if os.path.exists(candidate):
+                suffixe = suffixe_libre(out_dir, Kern, False)
+                Kern += suffixe
+                ProjektName += suffixe
+                say("<i>%s</i>" % i18n.tr('dx_nouveau_gpkg', f=Kern + '.gpkg'))
+
+        # Remove any pre-existing group with the same name
+        _retirer_groupe(rNode, ProjektName)
 
         say(f"<b>Engine OGR/GDAL — {out_form} — {os.path.basename(dxf_path)}</b>")
         try:

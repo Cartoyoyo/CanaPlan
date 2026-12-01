@@ -44,6 +44,9 @@ class AlgCadToGisConvert(QgsProcessingAlgorithm):
     def group(self): return 'CAD Tools'
     def groupId(self): return 'cad_tools'
     def shortHelpString(self): return 'Convert DXF/DWG into GIS layers grouped by CAD layers.'
+    # Exigé par le moteur Processing (QgsProcessingAlgorithm::run) : sans lui,
+    # processing.run() échouait avec « Erreur de création d'algorithme ».
+    def createInstance(self): return AlgCadToGisConvert()
 
     def initAlgorithm(self, config=None):
         self.addParameter(QgsProcessingParameterFile(self.P_INPUT,'Input CAD file (DXF or DWG)'))

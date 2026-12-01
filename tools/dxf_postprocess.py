@@ -668,6 +668,193 @@ def add_point_symbols(dxf_path):
     return n_written
 
 
+def finaliser_dxf(dxf_path):
+    """Derniere passe : DXF 2018 (AC1032) en metres.
+
+    `QgsDxfExport` ecrit toujours du DXF 2004 (AC1018) sans `$INSUNITS` : le
+    fichier s'annoncait « DXF 2018 » sans l'etre, et un logiciel de DAO qui
+    ne connait pas l'unite peut l'inserer a la mauvaise echelle. La montee de
+    version par ezdxf ne touche a aucune entite (controle : meme inventaire,
+    audit vide, meme lecture OGR).
+    """
+    import ezdxf
+    doc = ezdxf.readfile(dxf_path)
+    doc.dxfversion = "AC1032"
+    doc.header["$INSUNITS"] = 6        # metres
+    doc.header["$MEASUREMENT"] = 1     # metrique
+    doc.saveas(dxf_path)
+
+
+def corriger_extrusions(dxf_path):
+    """Remet à (0, 0, 1) la direction d'extrusion nulle que QgsDxfExport
+    écrit sur ses HATCH (fonds de bâti, de parcelles, symboles des blocs).
+
+    (0, 0, 0) n'est pas un vecteur valide : AutoCAD et les visionneuses
+    peuvent alors perdre le remplissage, et le moteur de dessin d'ezdxf
+    lève une division par zéro. Rend le nombre d'entités corrigées.
+    """
+    try:
+        import ezdxf
+    except ImportError:
+        _log("corriger_extrusions : ezdxf absent.", Qgis.MessageLevel.Warning)
+        return 0
+    doc = ezdxf.readfile(dxf_path)
+    n = _corriger_extrusions_doc(doc)
+    if n:
+        doc.saveas(dxf_path)
+    _log(f"corriger_extrusions : {n} entité(s) corrigée(s).")
+    return n
+
+
+def _corriger_extrusions_doc(doc):
+    n = 0
+    for espace in [doc.modelspace()] + list(doc.blocks):
+        for ent in espace:
+            if (ent.dxf.hasattr('extrusion')
+                    and tuple(ent.dxf.extrusion) == (0.0, 0.0, 0.0)):
+                ent.dxf.extrusion = (0.0, 0.0, 1.0)
+                n += 1
+    return n
+
+
+def corriger_et_coter(dxf_path):
+    """Premier passage ezdxf de l'export : extrusions nulles corrigées ET
+    altitude des courbes de niveau, en une seule lecture / écriture.
+
+    Avec des courbes de niveau, le DXF pèse des mégaoctets et chaque relecture
+    ezdxf coûte une vingtaine de secondes (4,6 Mo : 9 s de lecture, 12 s
+    d'écriture, mesuré le 07/11/2026) : l'altitude ne rouvre donc pas le
+    fichier à part. Rend (extrusions corrigées, (courbes cotées, sans
+    correspondance), erreur de l'altitude ou None).
+    """
+    try:
+        import ezdxf
+    except ImportError:
+        _log("corriger_et_coter : ezdxf absent.", Qgis.MessageLevel.Warning)
+        return 0, (0, 0), None
+    doc = ezdxf.readfile(dxf_path)
+    n = _corriger_extrusions_doc(doc)
+    erreur = None
+    try:
+        cote = _altitude_courbes_doc(doc)
+    except Exception as exc:
+        cote, erreur = (0, 0), exc
+    if n or cote[0]:
+        doc.saveas(dxf_path)
+    _log(f"corriger_et_coter : {n} extrusion(s), {cote[0]} courbe(s) cotée(s), "
+         f"{cote[1]} sans correspondance.")
+    return n, cote, erreur
+
+
+def _sommets_dxf(ent):
+    """Sommets (x, y) d'une ligne DXF, ou [] pour une autre entité."""
+    t = ent.dxftype()
+    if t == 'LWPOLYLINE':
+        return [(p[0], p[1]) for p in ent.get_points('xy')]
+    if t == 'POLYLINE':
+        return [(v.dxf.location[0], v.dxf.location[1]) for v in ent.vertices]
+    if t == 'LINE':
+        return [(ent.dxf.start[0], ent.dxf.start[1]), (ent.dxf.end[0], ent.dxf.end[1])]
+    return []
+
+
+def altitude_courbes(dxf_path, tolerance=0.05, echantillon=7):
+    """Donne à chaque courbe de niveau du DXF l'altitude de sa courbe QGIS.
+
+    L'export est aplati (force_2d) : sans cette étape, les courbes arrivent
+    à l'altitude 0 et Covadis, Mensura ou AutoCAD ne peuvent pas s'en servir
+    pour un modèle de terrain. Chaque polyligne du calque « Courbes de niveau »
+    reçoit son élévation (LWPOLYLINE : code 38) ; le reste du DXF reste en 2D.
+
+    L'altitude vient de la couche QGIS : jusqu'à `echantillon` sommets de la
+    polyligne, chacun rattaché à la courbe la plus proche à moins de
+    `tolerance` m, vote à la majorité. Plusieurs sommets plutôt qu'un : en
+    forte pente, deux niveaux passent à quelques centimètres ; un sommet
+    créé par la découpe à l'emprise reste sur sa courbe, il vote juste.
+
+    Rend (polylignes cotées, polylignes sans correspondance) ; (0, 0) sans
+    couche de courbes dans le projet ou sans ezdxf. L'export passe par
+    `corriger_et_coter`, qui fait le même travail sans relire le fichier.
+    """
+    from .courbes_niveau import NOM_COUCHE
+    if _couche_courbes(NOM_COUCHE) is None:
+        return 0, 0
+    try:
+        import ezdxf
+    except ImportError:
+        _log("altitude_courbes : ezdxf absent.", Qgis.MessageLevel.Warning)
+        return 0, 0
+    doc = ezdxf.readfile(dxf_path)
+    cotees, sans = _altitude_courbes_doc(doc, tolerance, echantillon)
+    if cotees:
+        doc.saveas(dxf_path)
+    _log(f"altitude_courbes : {cotees} polyligne(s) cotée(s), {sans} sans correspondance.")
+    return cotees, sans
+
+
+def _couche_courbes(nom):
+    return next((c for c in QgsProject.instance().mapLayers().values()
+                 if c.name() == nom and isinstance(c, QgsVectorLayer)), None)
+
+
+def _altitude_courbes_doc(doc, tolerance=0.05, echantillon=7):
+    """Cœur de `altitude_courbes`, sur un document ezdxf déjà ouvert."""
+    from collections import Counter
+    from qgis.core import (QgsCoordinateTransform, QgsDxfExport, QgsPointXY,
+                           QgsSpatialIndex)
+    from .courbes_niveau import NOM_COUCHE
+    projet = QgsProject.instance()
+    couche = _couche_courbes(NOM_COUCHE)
+    if couche is None:
+        return 0, 0
+    try:
+        nom_dxf = QgsDxfExport.dxfLayerName(NOM_COUCHE)
+    except (AttributeError, TypeError):
+        nom_dxf = NOM_COUCHE
+    lignes = [e for e in doc.modelspace()
+              if e.dxf.layer.lower() == nom_dxf.lower() and _sommets_dxf(e)]
+    if not lignes:
+        return 0, 0
+
+    # Géométries gardées dans l'index : nearestNeighbor mesure alors la vraie
+    # distance à la courbe, sans copier de géométrie par sommet testé.
+    index = QgsSpatialIndex(couche.getFeatures(),
+                            flags=QgsSpatialIndex.Flag.FlagStoreFeatureGeometries)
+    i_alt = couche.fields().indexOf("alt")
+    alt = {f.id(): f.attribute(i_alt) for f in couche.getFeatures()}
+    # Le DXF est écrit dans le système du projet ; les courbes sont en Lambert 93.
+    vers_couche = None
+    if projet.crs() != couche.crs():
+        vers_couche = QgsCoordinateTransform(projet.crs(), couche.crs(), projet)
+
+    cotees = sans = 0
+    for ent in lignes:
+        pts = _sommets_dxf(ent)
+        pas = max(1, len(pts) // echantillon)
+        votes = Counter()
+        for x, y in pts[::pas][:echantillon + 1]:
+            p = QgsPointXY(x, y)
+            if vers_couche is not None:
+                p = vers_couche.transform(p)
+            proches = index.nearestNeighbor(p, 1, tolerance)
+            if proches and alt.get(proches[0]) is not None:
+                votes[round(float(alt[proches[0]]), 3)] += 1
+        if not votes:
+            sans += 1
+            continue
+        z = votes.most_common(1)[0][0]
+        t = ent.dxftype()
+        if t == 'LWPOLYLINE':
+            ent.dxf.elevation = z
+        elif t == 'POLYLINE':
+            ent.dxf.elevation = (0.0, 0.0, z)
+        else:
+            ent.dxf.start = (ent.dxf.start[0], ent.dxf.start[1], z)
+            ent.dxf.end = (ent.dxf.end[0], ent.dxf.end[1], z)
+        cotees += 1
+    return cotees, sans
+
+
 def apply_ltscale(dxf_path, export_scale):
     """Ajuste l'échelle des types de ligne EU/EP dans le DXF post-export.
 
@@ -843,6 +1030,15 @@ def add_label_decorations(dxf_path):
             for k, v in feature_dict.items():
                 if k.replace(' ', '').replace(' ', '') == stripped:
                     origin = v
+                    break
+
+        # AEP : la 1re ligne commence par le type (« Vanne V01 », « Regard
+        # compteur RC01 ») ; le nom est l'un de ses mots, le dernier en
+        # général. Sans lui, pas d'origine, donc pas de ligne de rappel.
+        if origin is None and feat_name:
+            for mot in reversed(feat_name.split()):
+                if mot in feature_dict:
+                    origin = feature_dict[mot]
                     break
 
         # Bbox visuelle du texte, élargie du padding (lu depuis la couche)

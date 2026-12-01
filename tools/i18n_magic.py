@@ -175,6 +175,13 @@ TR_MAGIC = {
         'pt': "Nenhum ramal a propor nestes troços.",
         'de': "Keine Anschlüsse an diesen Haltungen vorzuschlagen.",
     },
+    'mb_fond_hors_zone': {
+        'fr': "« {couche} » ne couvre pas {n} tronçon(s) sur {total} : aucun objet à moins de {portee} m, la couche a été chargée sur une autre zone. Cadrez la carte sur ces tronçons, rechargez-la par {menu}, puis relancez la Magic Box.",
+        'en': "“{couche}” does not cover {n} of {total} pipe(s): nothing within {portee} m, the layer was loaded for another area. Zoom the map to these pipes, reload it from {menu}, then run the Magic Box again.",
+        'es': "«{couche}» no cubre {n} de {total} tramo(s): ningún objeto a menos de {portee} m, la capa se cargó en otra zona. Encuadre el mapa en estos tramos, vuelva a cargarla desde {menu} y relance la Magic Box.",
+        'pt': "«{couche}» não cobre {n} de {total} troço(s): nenhum objeto a menos de {portee} m, a camada foi carregada noutra zona. Enquadre o mapa nestes troços, recarregue-a em {menu} e relance a Magic Box.",
+        'de': "„{couche}“ deckt {n} von {total} Haltung(en) nicht ab: kein Objekt im Umkreis von {portee} m, die Ebene wurde für ein anderes Gebiet geladen. Karte auf diese Haltungen zoomen, über {menu} neu laden und die Magic Box erneut starten.",
+    },
     'mb_etape_mode': {
         'fr': "Qu'est-ce qu'on raccorde ?", 'en': "What do we connect?",
         'es': "¿Qué conectamos?", 'pt': "O que ligamos?",

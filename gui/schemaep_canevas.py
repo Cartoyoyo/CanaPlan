@@ -229,6 +229,7 @@ class Canevas(QGraphicsView):
     modifie = pyqtSignal()        # le schéma a changé (panneaux à rafraîchir)
     selection = pyqtSignal()      # la sélection a changé
     message = pyqtSignal(str)     # texte d'aide contextuel
+    vue = pyqtSignal()            # la vue (zoom, cadrage) ou la scène a changé : surcouches à replacer
 
     def __init__(self, schema=None, parent=None):
         super().__init__(parent)
@@ -252,6 +253,8 @@ class Canevas(QGraphicsView):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setBackgroundBrush(QColor('#ffffff'))
         self.centerOn(0, 0)
+        self.horizontalScrollBar().valueChanged.connect(lambda _v: self.vue.emit())
+        self.verticalScrollBar().valueChanged.connect(lambda _v: self.vue.emit())
 
     # ------------------------------------------------------------ rendu
     def zoom(self):
@@ -269,6 +272,7 @@ class Canevas(QGraphicsView):
         self.message.emit(self.aide())
         if complet:
             self.modifie.emit()
+        self.vue.emit()
 
     def aide(self):
         S = self.schema
@@ -304,6 +308,26 @@ class Canevas(QGraphicsView):
         z = min(2.5, max(ZMIN, min((vw - 80) / max(bb.width(), 1), (vh - 80) / max(bb.height(), 1))))
         self.setTransform(QTransform.fromScale(z, z))
         self.centerOn(bb.center())
+        self.vue.emit()
+
+    def pas_zoom(self, f):
+        """Zoom de facteur f autour du centre de la vue."""
+        z = min(ZMAX, max(ZMIN, self.zoom() * f))
+        c = self.mapToScene(self.viewport().rect().center())
+        self.setTransform(QTransform.fromScale(z, z))
+        self.centerOn(c)
+        self.vue.emit()
+
+    def rect_piece(self, id_):
+        """Encombrement d'une pièce dans les coordonnées de la vue (None si absente)."""
+        bb = QRectF()
+        for g in self.scene().items():
+            d = g.data(ROLE)
+            if d and d[0] == 'piece' and d[1] == id_:
+                bb = bb.united(g.sceneBoundingRect()) if not bb.isNull() else g.sceneBoundingRect()
+        if bb.isNull():
+            return None
+        return self.mapFromScene(bb).boundingRect()
 
     def wheelEvent(self, e):
         d = e.angleDelta().y()
@@ -316,6 +340,7 @@ class Canevas(QGraphicsView):
         self.setTransform(QTransform.fromScale(z, z))
         apres = self.mapToScene(p.toPoint())
         self._decaler(apres - avant)
+        self.vue.emit()
 
     def _decaler(self, delta):
         """Déplace la vue pour que le point sous la souris reste en place."""

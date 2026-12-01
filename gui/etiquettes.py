@@ -915,9 +915,15 @@ def apply_label_size_all(plugin, mode, value, min_scale=None):
                 expression = cur[0] if cur else _expression(role, reseau)
                 scale = min_scale if min_scale is not None else (
                     cur[3] if cur else LABEL_MIN_SCALE)
+                # La reconstruction repart de règles visibles : sans relever
+                # l'état avant, changer la taille réaffichait les étiquettes
+                # masquées (branchements EU/EP après `habiller`).
+                visibles = etiquettes_visibles(layer)
                 layer.setLabeling(
                     _make_line_labeling(reseau, role, expression, value, unit,
                                         scale))
+                if not visibles:
+                    definir_visibilite(layer, role, False)
                 layer.triggerRepaint()
                 continue
 
@@ -1012,6 +1018,10 @@ def build_expression(role, active_fields=None, reseau=None):
             order = [f for f in order if f != 'nom']
         else:
             parts.append(_fragment_type_aep(role))
+    if reseau == 'AEP' and role in ('conduite', 'branchement'):
+        # Réseau sous pression : ni pente ni cote de piquage (toujours NULL,
+        # l'étiquette affichait « -% »).
+        order = [f for f in order if f not in ('pente', 'cote_piquage')]
     for f in order:
         if active_fields is None or active_fields.get(f, True):
             frag = _FRAGMENTS.get(f)

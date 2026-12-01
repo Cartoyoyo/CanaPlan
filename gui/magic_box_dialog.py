@@ -473,7 +473,17 @@ class MagicBranchements:
         self.fids = fids
         self.couches = self.plugin._get_couches(reseau)
         ecartes = self._calculer()
-        if not self.propositions and not ecartes:
+        # Une couche de fond chargée sur une autre zone que les tronçons ne
+        # donne aucune cible : le dire, avec l'entrée de menu qui la recharge,
+        # plutôt que « Aucun branchement à proposer ».
+        hors = MB.couches_hors_zone(self.params['mode'], self.couches["conduite"],
+                                    fids, self.distance)
+        if hors:
+            self.iface.messageBar().pushMessage(
+                "🪄 " + i18n.tr('magic_box'),
+                " ".join(self._texte_hors_zone(h) for h in hors),
+                level=Qgis.MessageLevel.Warning, duration=15)
+        elif not self.propositions and not ecartes:
             self.iface.messageBar().pushMessage(
                 "🪄 " + i18n.tr('magic_box'), i18n.tr('mb_rien'),
                 level=Qgis.MessageLevel.Warning, duration=5)
@@ -485,6 +495,15 @@ class MagicBranchements:
         self._apercu.accepted.connect(self._tracer)
         self._apercu.rejected.connect(self._effacer_apercu)
         self._apercu.show()
+
+    @staticmethod
+    def _texte_hors_zone(h):
+        """Message traduit, avec le chemin du menu qui recharge la couche."""
+        entree = MB.ENTREES_FOND.get(h["couche"])
+        menu = (" › ".join(i18n.tr(c) for c in ('grp_fond',) + entree[:2])
+                if entree else i18n.tr('grp_fond'))
+        return i18n.tr('mb_fond_hors_zone', couche=h["couche"], n=h["troncons"],
+                       total=h["total"], portee="%.0f" % h["portee"], menu=menu)
 
     def _calculer(self):
         """Propositions à la portée courante, aperçu redessiné ; rend les écartés."""

@@ -12,12 +12,13 @@ import os
 import time
 
 from qgis.core import QgsSettings
-from qgis.PyQt.QtCore import Qt, QRectF, QByteArray, QSize, QTimer
+from qgis.PyQt.QtCore import Qt, QRectF, QByteArray, QSize, QTimer, pyqtSignal
 from qgis.PyQt.QtGui import QIcon, QPainter, QPixmap, QColor, QKeySequence
 from qgis.PyQt.QtSvg import QSvgRenderer
-from qgis.PyQt.QtWidgets import (QAction, QFileDialog, QInputDialog, QLabel, QLineEdit, QMainWindow,
-                                 QMessageBox, QSplitter, QToolBar, QTreeWidget, QTreeWidgetItem,
-                                 QVBoxLayout, QWidget, QHeaderView)
+from qgis.PyQt.QtWidgets import (QAction, QApplication, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+                                 QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton, QScrollArea,
+                                 QShortcut, QSizePolicy, QSplitter, QToolBar, QToolButton, QTreeWidget,
+                                 QTreeWidgetItem, QVBoxLayout, QWidget, QHeaderView)
 
 from ..tools import i18n
 from ..tools.schemaep.langue import traduire
@@ -27,7 +28,7 @@ from ..tools.schemaep import moteur as M
 from ..tools.schemaep import montages as MT
 from ..tools.schemaep import svg_qt
 from .schemaep_canevas import Canevas, couleur
-from .schemaep_panneau import Panneau
+from .schemaep_panneau import Panneau, actions_piece
 
 TITRE = 'SchemAEP'
 CLE_FAVORIS = 'CanaPlan/schemaep_favoris'
@@ -45,6 +46,15 @@ def schema_copie():
     """Copie indépendante du schéma du presse-papiers (None si vide)."""
     return json.loads(json.dumps(PRESSE['schema'])) if PRESSE['schema'] else None
 ROLE = Qt.ItemDataRole.UserRole
+ROLE_GROUPE = Qt.ItemDataRole.UserRole + 1      # clé du groupe (favoris / famille) d'une ligne de premier niveau
+LARG_VOLET = 310
+
+# Libellés courts des familles pour le rail de gauche (clés i18n)
+COURT = {'Canalisations': 'se_court_canal', 'Raccords réseau': 'se_court_raccords',
+         'Raccords PE & filetés': 'se_court_pe', 'Robinetterie': 'se_court_robinet',
+         'Régulation & protection': 'se_court_regul', 'Branchement & comptage': 'se_court_branch',
+         'Incendie & usages': 'se_court_incendie', 'Ouvrages': 'se_court_ouvrages',
+         'Annotations': 'se_court_notes'}
 
 
 def apercu(items, taille=QSize(34, 24)):
@@ -108,6 +118,140 @@ class Favoris:
         return next((m for m in self.montages() if m['id'] == id_), None)
 
 
+class BarreFlottante(QFrame):
+    """Actions de la pièce sélectionnée, posées au-dessus d'elle dans le canevas."""
+    action = pyqtSignal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setObjectName('barre_piece')
+        self.setStyleSheet('QFrame#barre_piece{background:#1d2a44;border-radius:6px}'
+                           'QPushButton{background:transparent;color:#ffffff;border:0;padding:4px 8px;border-radius:4px}'
+                           'QPushButton:hover{background:#2c4170}'
+                           'QPushButton#sup{color:#ff8a80}')
+        self._lay = QHBoxLayout(self)
+        self._lay.setContentsMargins(4, 3, 4, 3)
+        self._lay.setSpacing(2)
+        self._sig = None
+        self.hide()
+
+    def construire(self, it):
+        sig = (it['id'], bool(it.get('lo')), i18n.tr('se_miroir'))
+        if sig == self._sig:
+            return False
+        self._sig = sig
+        while self._lay.count():
+            w = self._lay.takeAt(0).widget()
+            if w:
+                w.hide()
+                w.setParent(None)
+                w.deleteLater()
+        for txt, a, tip in actions_piece(it):
+            if a in ('flip', 'del'):
+                sep = QFrame()
+                sep.setFixedSize(1, 16)
+                sep.setStyleSheet('background:#4a5b84')
+                self._lay.addWidget(sep)
+            b = QPushButton(txt)
+            if tip:
+                b.setToolTip(tip)
+            if a == 'del':
+                b.setObjectName('sup')
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            # émis en différé : la barre peut être reconstruite par l'action
+            b.clicked.connect(lambda _c=False, a=a: QTimer.singleShot(0, lambda: self.action.emit(a)))
+            self._lay.addWidget(b)
+        # style appliqué avant de mesurer : sinon la taille calculée est celle de boutons sans marges
+        self.ensurePolished()
+        for w in self.findChildren(QWidget):
+            w.ensurePolished()
+        self._lay.invalidate()
+        self._lay.activate()
+        self.adjustSize()
+        return True
+
+
+class ZoneCanevas(QWidget):
+    """Canevas plein cadre avec, par-dessus : volet de la palette, barre
+    flottante de la pièce sélectionnée et commandes de zoom."""
+
+    def __init__(self, canevas, parent=None):
+        super().__init__(parent)
+        self.cv = canevas
+        canevas.setParent(self)
+        canevas.setFrameShape(QFrame.Shape.NoFrame)
+        self.setMinimumSize(320, 240)
+        self.volet = QFrame(self)
+        self.volet.setObjectName('volet')
+        self.volet.setStyleSheet('QFrame#volet{background:#ffffff;border-right:1px solid #b9c1d3}')
+        self.volet.setFixedWidth(LARG_VOLET)
+        self.volet.hide()
+        self.barre = BarreFlottante(self)
+        self.zoom_box = QFrame(self)
+        self.zoom_box.setObjectName('zoombox')
+        self.zoom_box.setStyleSheet('QFrame#zoombox{background:#ffffff;border:1px solid #c3c9d6;border-radius:5px}'
+                                    'QToolButton{border:0;padding:3px 9px;background:transparent}'
+                                    'QToolButton:hover{background:#e3e9f5}')
+        h = QHBoxLayout(self.zoom_box)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        self._btn = []
+        for txt, tip, fn in (('−', 'se_zoom_moins', lambda: canevas.pas_zoom(1 / 1.25)),
+                             ('100 %', 'se_zoom_ajuster', canevas.recentrer),
+                             ('+', 'se_zoom_plus', lambda: canevas.pas_zoom(1.25))):
+            b = QToolButton()
+            b.setText(txt)
+            b.setToolTip(i18n.tr(tip))
+            b.clicked.connect(lambda _c=False, fn=fn: fn())
+            h.addWidget(b)
+            self._btn.append(b)
+        self.zoom_box.adjustSize()
+        self.zoom_box.raise_()
+        canevas.vue.connect(self.mettre_a_jour)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        w, h = self.width(), self.height()
+        self.cv.setGeometry(0, 0, w, h)
+        self.volet.setGeometry(0, 0, LARG_VOLET, h)
+        self.zoom_box.adjustSize()
+        self.zoom_box.move(w - self.zoom_box.width() - 12, h - self.zoom_box.height() - 12)
+        self.mettre_a_jour()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self.mettre_a_jour)      # tailles définitives une fois affichée
+
+    def mettre_a_jour(self):
+        self._btn[1].setText('%d %%' % round(self.cv.zoom() * 100))
+        self.placer_barre()
+
+    def placer_barre(self):
+        it = self.cv.schema.cur()
+        r = self.cv.rect_piece(it['id']) if it else None
+        if r is None:
+            self.barre.hide()
+            return
+        # affichée avant d'être mesurée : un layout ignore les boutons d'un parent encore masqué (taille 8 × 6)
+        self.barre.show()
+        neuve = self.barre.construire(it)
+        if neuve:
+            # la taille des boutons n'est exacte qu'au tour de boucle suivant : replacer alors
+            QTimer.singleShot(0, self.placer_barre)
+        sh = self.barre.sizeHint()
+        self.barre.resize(sh)
+        bw, bh = sh.width(), sh.height()
+        x = max(8, min(r.center().x() - bw // 2, self.width() - bw - 8))
+        y = r.top() - bh - 8
+        if y < 8:
+            y = r.bottom() + 8
+        y = max(8, min(y, self.height() - bh - 8))
+        self.barre.move(int(x), int(y))
+        self.barre.show()
+        self.barre.raise_()
+        self.volet.raise_()
+
+
 class Fenetre(QMainWindow):
     """noeud : {'fid', 'libelle'} quand le schéma est rattaché à un nœud AEP ;
     enregistrer_noeud(schema_dict, svg) range alors le schéma dans le projet."""
@@ -115,7 +259,8 @@ class Fenetre(QMainWindow):
     def __init__(self, parent=None, schema=None, noeud=None, enregistrer_noeud=None):
         super().__init__(parent)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.Window)
-        self.resize(1320, 840)
+        ecran = QApplication.primaryScreen().availableGeometry()
+        self.resize(min(1180, ecran.width() - 20), min(640, ecran.height() - 60))
         self.fichier = None
         self.fav = Favoris()
         self.noeud = noeud
@@ -127,10 +272,13 @@ class Fenetre(QMainWindow):
         self.canevas.modifie.connect(self._modifie)
         self.canevas.selection.connect(self._selection)
 
-        # palette
-        pal = QWidget()
-        lp = QVBoxLayout(pal)
-        lp.setContentsMargins(4, 4, 4, 4)
+        # zone de dessin plein cadre (volet de palette, barre flottante, zoom par-dessus)
+        self.zone = ZoneCanevas(self.canevas)
+        self._groupe_actif = None
+        lv = QVBoxLayout(self.zone.volet)
+        lv.setContentsMargins(6, 6, 6, 6)
+        self.volet_titre = QLabel()
+        self.volet_titre.setStyleSheet('font-weight:bold;color:#0d47a1;padding:2px 2px 4px 2px')
         self.recherche = QLineEdit()
         self.recherche.setPlaceholderText(i18n.tr('se_rechercher_piece'))
         self.recherche.setClearButtonEnabled(True)
@@ -138,26 +286,38 @@ class Fenetre(QMainWindow):
         self.palette = QTreeWidget()
         self.palette.setColumnCount(2)
         self.palette.setHeaderHidden(True)
-        self.palette.setIconSize(QSize(34, 24))
+        self.palette.setIconSize(QSize(46, 28))
         self.palette.setIndentation(10)
         self.palette.header().setStretchLastSection(False)
         self.palette.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.palette.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         self.palette.setColumnWidth(1, 24)
         self.palette.itemClicked.connect(self._clic_palette)
-        lp.addWidget(self.recherche)
-        lp.addWidget(self.palette)
+        lv.addWidget(self.volet_titre)
+        lv.addWidget(self.recherche)
+        lv.addWidget(self.palette)
+        esc = QShortcut(QKeySequence('Esc'), self.zone.volet)
+        esc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        esc.activated.connect(self._fermer_volet)
+        QShortcut(QKeySequence('Ctrl+K'), self).activated.connect(lambda: self._ouvrir_volet(None, True))
+        self.zone.barre.action.connect(self._action_piece)
+        self.canevas.selection.connect(self._fermer_volet)
 
         self.panneau = Panneau(self.canevas)
-        self.panneau.montage.connect(lambda: self.enregistrer_montage(False))
 
-        sp = QSplitter()
-        sp.addWidget(pal)
-        sp.addWidget(self.canevas)
-        sp.addWidget(self.panneau)
-        sp.setStretchFactor(1, 1)
-        sp.setSizes([270, 700, 350])
-        self.setCentralWidget(sp)
+        gauche = QWidget()
+        hl = QHBoxLayout(gauche)
+        hl.setContentsMargins(0, 0, 0, 0)
+        hl.setSpacing(0)
+        hl.addWidget(self._construire_rail())
+        hl.addWidget(self.zone, 1)
+        self.sp = QSplitter()
+        self.sp.addWidget(gauche)
+        self.sp.addWidget(self.panneau)
+        self.sp.setStretchFactor(0, 1)
+        self.sp.setCollapsible(0, False)
+        self.sp.setSizes([880, 300])
+        self.setCentralWidget(self.sp)
         self._barre()
         self.statusBar()
         self._remplir_palette()
@@ -223,45 +383,163 @@ class Fenetre(QMainWindow):
             a.triggered.connect(fn)
             if tip:
                 a.setToolTip(tip)
-            tb.addAction(a)
             return a
         self.nom = QLineEdit()
         self.nom.setPlaceholderText(i18n.tr('se_nom_projet'))
-        self.nom.setMaximumWidth(200)
+        self.nom.setMaximumWidth(190)
         self.nom.textEdited.connect(self._nommer)
         tb.addWidget(self.nom)
-        if self.noeud:
-            a = act(i18n.tr('se_enr_projet'), self.enregistrer_dans_projet,
-                    i18n.tr('se_enr_projet_tip') % self.noeud['libelle'])
-            f = a.font()
-            f.setBold(True)
-            a.setFont(f)
-            tb.addSeparator()
-        act(i18n.tr('se_nouveau'), self.nouveau)
-        act(i18n.tr('se_annuler'), self.annuler, i18n.tr('se_annuler_tip'))
-        act(i18n.tr('se_effacer_tout'), self.effacer_tout,
-            i18n.tr('se_effacer_tout_tip'))
-        act(i18n.tr('se_copier'), self.copier,
-            i18n.tr('se_copier_tip'))
-        act(i18n.tr('se_coller'), self.coller,
-            i18n.tr('se_coller_tip'))
-        act(i18n.tr('se_ouvrir'), self.ouvrir)
-        act(i18n.tr('se_enregistrer'), self.enregistrer)
-        act(i18n.tr('se_export_svg'), self.exporter_svg, i18n.tr('se_export_svg_tip'))
-        act(i18n.tr('se_nomenc_csv'), self.exporter_csv, i18n.tr('se_nomenc_csv_tip'))
-        act(i18n.tr('se_imprimer'), self.imprimer, i18n.tr('se_imprimer_tip'))
-        act(i18n.tr('se_schema_favori'), lambda: self.enregistrer_montage(True),
-            i18n.tr('se_schema_favori_tip'))
+        tb.addAction(act(i18n.tr('se_annuler'), self.annuler, i18n.tr('se_annuler_tip')))
         tb.addSeparator()
-        tb.addWidget(QLabel(i18n.tr('se_lbl_schema')))
-        act('−90°', lambda: self._tourner(-90), i18n.tr('se_tourner_m90_tip'))
-        act('+90°', lambda: self._tourner(90), i18n.tr('se_tourner_p90_tip'))
-        act('180°', lambda: self._tourner(180), i18n.tr('se_tourner_180_tip'))
-        tb.addSeparator()
+        self.btn_ajout = QPushButton(i18n.tr('se_ajouter_piece') + '    Ctrl+K')
+        self.btn_ajout.setToolTip(i18n.tr('se_ajouter_piece_tip'))
+        self.btn_ajout.setStyleSheet('QPushButton{border:1px solid #c3c9d6;border-radius:4px;background:#ffffff;'
+                                     'padding:4px 14px;text-align:left;color:#444444}'
+                                     'QPushButton:hover{border-color:#1565c0}')
+        self.btn_ajout.clicked.connect(lambda: self._ouvrir_volet(None, True))
+        tb.addWidget(self.btn_ajout)
+        ressort = QWidget()
+        ressort.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        tb.addWidget(ressort)
         self.a_etiq = act(i18n.tr('se_etiquettes'), self._basculer_etiquettes, i18n.tr('se_etiquettes_tip'))
         self.a_etiq.setCheckable(True)
         self.a_etiq.setChecked(True)
-        act(i18n.tr('se_recentrer'), self.canevas.recentrer)
+        tb.addAction(self.a_etiq)
+        tb.addAction(act(i18n.tr('se_recentrer'), self.canevas.recentrer))
+        self.a_panneau = act(i18n.tr('se_panneau'), self._basculer_panneau, i18n.tr('se_panneau_tip'))
+        self.a_panneau.setCheckable(True)
+        self.a_panneau.setChecked(True)
+        tb.addAction(self.a_panneau)
+        tb.addSeparator()
+
+        # menu : tout le reste (fichier, édition, sorties)
+        menu = QMenu(self)
+
+        def ligne(txt, fn, tip=None):
+            a = menu.addAction(txt)
+            a.triggered.connect(fn)
+            if tip:
+                a.setToolTip(tip)
+            return a
+        ligne(i18n.tr('se_nouveau'), self.nouveau)
+        ligne(i18n.tr('se_ouvrir'), self.ouvrir)
+        ligne(i18n.tr('se_enr_fichier') if self.noeud else i18n.tr('se_enregistrer') + '…', self.enregistrer)
+        menu.addSeparator()
+        ligne(i18n.tr('se_copier'), self.copier, i18n.tr('se_copier_tip'))
+        ligne(i18n.tr('se_coller'), self.coller, i18n.tr('se_coller_tip'))
+        ligne(i18n.tr('se_effacer_tout'), self.effacer_tout, i18n.tr('se_effacer_tout_tip'))
+        menu.addSeparator()
+        ligne(i18n.tr('se_export_svg'), self.exporter_svg, i18n.tr('se_export_svg_tip'))
+        ligne(i18n.tr('se_nomenc_csv'), self.exporter_csv, i18n.tr('se_nomenc_csv_tip'))
+        ligne(i18n.tr('se_imprimer'), self.imprimer, i18n.tr('se_imprimer_tip'))
+        menu.addSeparator()
+        ligne(i18n.tr('se_schema_favori'), lambda: self.enregistrer_montage(True), i18n.tr('se_schema_favori_tip'))
+        piv = menu.addMenu(i18n.tr('se_pivoter_schema'))
+        for txt, d, tip in (('−90°', -90, 'se_tourner_m90_tip'), ('+90°', 90, 'se_tourner_p90_tip'),
+                            ('180°', 180, None)):
+            a = piv.addAction(txt)
+            a.triggered.connect(lambda _c=False, d=d: self._tourner(d))
+            if tip:
+                a.setToolTip(i18n.tr(tip))
+        bm = QToolButton()
+        bm.setText(i18n.tr('se_menu'))
+        bm.setMenu(menu)
+        bm.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        tb.addWidget(bm)
+
+        # action principale : enregistrer
+        if self.noeud:
+            bp = QPushButton(i18n.tr('se_enr_projet'))
+            bp.setToolTip(i18n.tr('se_enr_projet_tip') % self.noeud['libelle'])
+            bp.clicked.connect(self.enregistrer_dans_projet)
+        else:
+            bp = QPushButton(i18n.tr('se_enregistrer'))
+            bp.clicked.connect(self.enregistrer)
+        bp.setStyleSheet('QPushButton{background:#1565c0;color:#ffffff;font-weight:bold;border:0;border-radius:4px;'
+                         'padding:5px 14px}QPushButton:hover{background:#0d47a1}')
+        tb.addWidget(bp)
+
+    # ------------------------------------------------------------ rail et volet de palette
+    def _construire_rail(self):
+        defs = [('fav', i18n.tr('se_court_fav'), None, i18n.tr('se_favoris'))]
+        for fam in C.FAM:
+            tid = next((t for t, d in C.T.items() if d.fam == fam), None)
+            defs.append((fam, i18n.tr(COURT[fam]) if fam in COURT else traduire(fam), tid, traduire(fam)))
+        rail = QFrame()
+        rail.setObjectName('rail')
+        rail.setStyleSheet('QFrame#rail{background:#f3f5f9}'
+                           'QToolButton{border:0;border-radius:6px;color:#33415c;font-size:11px;padding:2px 0}'
+                           'QToolButton:hover{background:#e3e9f5}'
+                           'QToolButton:checked{background:#cfe0fa;color:#0d47a1;font-weight:bold}')
+        v = QVBoxLayout(rail)
+        v.setContentsMargins(4, 6, 4, 6)
+        v.setSpacing(2)
+        self._boutons_rail = {}
+        for cle, txt, tid, tip in defs:
+            b = QToolButton()
+            b.setText(txt)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setFixedSize(72, 46 if tid else 34)
+            if tid:
+                b.setIcon(QIcon(apercu([piece_type(tid)], QSize(34, 20))))
+                b.setIconSize(QSize(34, 20))
+                b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            b.clicked.connect(lambda _c=False, k=cle: self._ouvrir_volet(k))
+            v.addWidget(b)
+            self._boutons_rail[cle] = b
+        v.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidget(rail)
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.Shape.NoFrame)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sc.setFixedWidth(82)
+        sc.setStyleSheet('QScrollArea{background:#f3f5f9;border-right:1px solid #d3d8e2}')
+        return sc
+
+    def _maj_rail(self):
+        visible = self.zone.volet.isVisible()
+        for cle, b in self._boutons_rail.items():
+            b.setChecked(visible and self._groupe_actif == cle)
+
+    def _ouvrir_volet(self, groupe, chercher=False):
+        """Ouvre le volet de la palette sur un groupe (None : toutes les pièces)."""
+        if groupe is not None and not chercher and self.zone.volet.isVisible() and self._groupe_actif == groupe:
+            self._fermer_volet()
+            return
+        self._groupe_actif = groupe
+        self.recherche.blockSignals(True)
+        self.recherche.clear()
+        self.recherche.blockSignals(False)
+        if groupe is None:
+            titre = i18n.tr('se_ajouter_piece')
+        else:
+            titre = i18n.tr('se_favoris') if groupe == 'fav' else traduire(groupe)
+        self.volet_titre.setText(titre)
+        self._filtrer('')
+        self.zone.volet.show()
+        self.zone.volet.raise_()
+        self._maj_rail()
+        if chercher:
+            self.recherche.setFocus()
+
+    def _fermer_volet(self):
+        if self.zone.volet.isVisible():
+            self.zone.volet.hide()
+            self._maj_rail()
+
+    def _basculer_panneau(self):
+        self.panneau.setVisible(self.a_panneau.isChecked())
+
+    def _action_piece(self, a):
+        """Action de la barre flottante sur la pièce sélectionnée."""
+        if a == 'fav':
+            self.enregistrer_montage(False)
+            return
+        self.canevas.schema.action(a)
+        self.canevas.rafraichir()
+        self.canevas.setFocus()
 
     def _aide(self, txt):
         self.statusBar().showMessage(txt)
@@ -293,6 +571,7 @@ class Fenetre(QMainWindow):
                    for i in range(self.palette.topLevelItemCount())}
         self.palette.clear()
         fav = QTreeWidgetItem(self.palette, [i18n.tr('se_favoris')])
+        fav.setData(0, ROLE_GROUPE, 'fav')
         fav.setForeground(0, QColor('#e65100'))
         for m in self.fav.montages():
             its = M.normalize({'items': m['items']})['items']
@@ -317,6 +596,7 @@ class Fenetre(QMainWindow):
             e.setData(0, ROLE, ('retablir', None))
         for fam in C.FAM:
             g = QTreeWidgetItem(self.palette, [traduire(fam)])
+            g.setData(0, ROLE_GROUPE, fam)
             g.setForeground(0, QColor('#0d47a1'))
             for tid, t in C.T.items():
                 if t.fam != fam:
@@ -351,9 +631,15 @@ class Fenetre(QMainWindow):
                 ok = not v or (s and v in M.sans_accents(s))
                 e.setHidden(not ok)
                 vis += bool(ok)
-            g.setHidden(bool(v) and vis == 0)
             if v:
+                g.setHidden(vis == 0)
                 g.setExpanded(True)
+            else:
+                # sans recherche : seul le groupe choisi dans le rail (tous si aucun)
+                act = self._groupe_actif
+                g.setHidden(act is not None and g.data(0, ROLE_GROUPE) != act)
+                if act is not None and g.data(0, ROLE_GROUPE) == act:
+                    g.setExpanded(True)
 
     def _clic_palette(self, e, col):
         # Traitement différé : il peut reconstruire la palette (étoile, ✕,
@@ -383,6 +669,7 @@ class Fenetre(QMainWindow):
             if m:
                 S.poser_montage(m, self.canevas.centre_vue())
         self.canevas.rafraichir()
+        self._fermer_volet()
         self.canevas.setFocus()
 
     def _basculer_favori(self, d, dans_favoris):

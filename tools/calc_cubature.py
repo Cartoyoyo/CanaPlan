@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import math
 
-from qgis.core import QgsPointXY
+from qgis.core import QgsGeometry, QgsPointXY
 
 from .graph_utils import _to_float, build_graph as _build_graph, bfs as _bfs, QGIS_NULL
 
@@ -51,6 +51,33 @@ def _snap_regard(pt, regard_layer, tol=0.05):
     from .spatial_utils import nearest_point_feature
     best, _ = nearest_point_feature(regard_layer, pt, tol)
     return best
+
+
+def _tn_au_piquage(br_feat, pt, regard_layer, conduite_layer, champ='tn'):
+    """`champ` (TN par defaut) au piquage, interpole entre les regards
+    d'extremite de la conduite mere."""
+    if conduite_layer is None or regard_layer is None:
+        return None
+    try:
+        cid = int(br_feat['id_conduite'])
+    except (TypeError, ValueError):
+        return None
+    cond = conduite_layer.getFeature(cid)
+    if not cond.isValid() or cond.geometry().isEmpty():
+        return None
+    g = cond.geometry()
+    line = g.asPolyline()
+    longueur = g.length()
+    if len(line) < 2 or not longueur:
+        return None
+    r0 = _snap_regard(QgsPointXY(line[0]), regard_layer)
+    r1 = _snap_regard(QgsPointXY(line[-1]), regard_layer)
+    tn0 = _to_float(r0[champ]) if r0 else None
+    tn1 = _to_float(r1[champ]) if r1 else None
+    if tn0 is None or tn1 is None:
+        return tn0 if tn1 is None else tn1
+    s = g.lineLocatePoint(QgsGeometry.fromPointXY(pt))
+    return tn0 + (tn1 - tn0) * min(max(s / longueur, 0.0), 1.0)
 
 
 def _snap_tabouret(pt, tabouret_layer, tol=0.05):
@@ -242,13 +269,26 @@ def calculer_cubature_branchement(br_feat, tabouret_feat, config, reseau,
         return None
     pt_start = QgsPointXY(line[0])
     regard_proche = _snap_regard(pt_start, regard_layer)
-    prof_debut = None
-    if regard_proche and cote_piquage is not None:
-        tn_proche = _to_float(regard_proche['tn'])
-        if tn_proche is not None:
-            prof_debut = tn_proche - cote_piquage + config['ep_lit_pose']
-
     tn_debut = _to_float(regard_proche['tn']) if regard_proche else None
+    if tn_debut is None:
+        # Un piquage est en pleine conduite, presque jamais sur un regard : le
+        # TN s'y interpole entre les deux regards de la conduite mere. Sans
+        # cela la profondeur du tabouret servait sur toute la longueur et la
+        # tranchee de branchement etait sous-estimee.
+        tn_debut = _tn_au_piquage(br_feat, pt_start, regard_layer, conduite_layer)
+    if cote_piquage is None and (reseau or '').upper() == 'AEP':
+        # AEP sous pression : pas de cote de piquage. Le fil d'eau au piquage
+        # est celui du robinet de branchement (Couverture -> FE), a defaut
+        # interpole entre les noeuds de la conduite mere. Sans cela la
+        # profondeur du compteur servait sur toute la longueur.
+        fe_rb = _to_float(regard_proche['fe_radier']) if regard_proche else None
+        if fe_rb is None or _to_float(regard_proche['tn']) is None:
+            fe_rb = _tn_au_piquage(br_feat, pt_start, regard_layer,
+                                   conduite_layer, champ='fe_radier')
+        cote_piquage = fe_rb
+    prof_debut = None
+    if tn_debut is not None and cote_piquage is not None:
+        prof_debut = tn_debut - cote_piquage + config['ep_lit_pose']
 
     prof_fin = None
     tn_fin = None
@@ -278,7 +318,8 @@ def calculer_cubature_branchement(br_feat, tabouret_feat, config, reseau,
         volume = largeur * l3d * prof_moy
 
     pente_pct = None
-    if z_end is not None and cote_piquage is not None and l2d > 0:
+    if (z_end is not None and cote_piquage is not None and l2d > 0
+            and (reseau or '').upper() != 'AEP'):
         pente_pct = (cote_piquage - z_end) / l2d * 100
 
     nom_tab = _nom_tabouret(tabouret_feat) if tabouret_feat else ''

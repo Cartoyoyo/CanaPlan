@@ -60,7 +60,12 @@ coté, ET LE DIRE dans le compte rendu.
 **R2 — Diamètres et matériaux se lisent dans `config()`.**
 Les surcharger est un choix explicite, jamais un défaut recopié d'un exemple.
 Défauts livrés : `conduite_eu` DN 200 PVC, `conduite_ep` DN 315 PVC,
-`branchement_eu` / `branchement_ep` DN 160 PVC.
+`branchement_eu` / `branchement_ep` DN 160 PVC, `conduite_aep` DN 110 fonte
+ductile, `branchement_aep` DN 20 PEHD. Dans les recettes, `diametre`,
+`materiau`, `diametre_branchement` et `materiau_branchement` valent `""` par
+défaut : chaque réseau prend alors SES valeurs de `config()` (avant le
+08/10/2026, 200 / PVC / 160 étaient écrits en dur et s'imposaient à l'EP et à
+l'AEP).
 
 **R3 — L'orientation s'exprime par un paramètre, jamais par une correction.**
 `voie_de_raccordement` désigne l'exutoire ; `extremites(pres_de=…)` en déduit
@@ -145,16 +150,20 @@ Instancier un dialogue pour lire ses accesseurs laisse un widget vivant.
 Sorties : `v`, `axe`.
 
 `tracer_reseau` : `tracer_conduite` (attendu ≥2 regards, ≥1 tronçon) →
-`creer_branchements` (attendu `echecs` vide) → `tn_mnt` (si `tn_auto`) →
-`extremites` (nommée `ext`) → `renumeroter(de=@ext.amont_fid,
-vers=@ext.aval_fid)`. Sorties : `ext`, `num`.
-ORDRE CRITIQUE : `tn_mnt` AVANT `extremites`, sinon le terrain ne peut pas
-trancher le sens d'écoulement. Identifiants (`amont_fid`) et non noms : au
-sortir de `tracer_conduite` les regards ne sont pas encore nommés.
+`creer_branchements` (attendu `echecs` vide) → `territoire` (nommée `terr`) →
+`tn_mnt` (si `tn_auto`, sautée si `@terr.hors_france`) → `extremites` (nommée
+`ext`) → `renumeroter(de=@ext.amont_fid, vers=@ext.aval_fid)`. Sorties :
+`ext`, `num`.
+Le sens d'écoulement vient de `voie_de_raccordement`, JAMAIS du terrain (le
+nord par convention à défaut). `renumeroter` retourne en plus les conduites
+EU/EP dessinées de l'aval vers l'amont (et recale `pk_debut`) : numérotation,
+dessin et pentes disent la même chose. Identifiants (`amont_fid`) et non
+noms : au sortir de `tracer_conduite` les regards ne sont pas encore nommés.
 
 `coter_mnt` : `tn_mnt` → `extremites` → `caler_cotes(ancrage=[@ext.aval,
 $profondeur_aval], tabourets={profondeur: $profondeur_tabouret})` →
-`recalculer_pentes` → `controler_branchements` → `verifier`.
+`recalculer_pentes` → `controler_branchements` → `verifier` (attendu
+`conduites_en_contre_pente` vide).
 `ecraser_tn=False` préserve un TN de géomètre.
 
 ### 2.3 Grammaire
@@ -217,7 +226,7 @@ Trois règles pour écrire une recette : (1) tout engagement de chantier vaut
 |---|---|
 | `etat()` | Inventaire : couches par réseau, fonds, projet courant, fenêtres. |
 | `lire(reseau, role, champs=None)` | Entités d'un rôle, liste de dicts avec `__id`. |
-| `verifier(reseau="EU")` | Champs vides par rôle, contre-pentes, contrôle des branchements. |
+| `verifier(reseau="EU")` | Champs vides par rôle (les mêmes que le Tableau de saisie, diamètre des regards et tabourets compris), contre-pentes, contrôle des branchements. En AEP (sous pression) : ni pente, ni cote de piquage, ni contre-pente. |
 | `aide(domaine=None)` | Signature et résumé de chaque fonction. |
 | `fermer(detruire=True)` | Ferme les fenêtres CanaPlan, désactive l'outil carte. |
 | `dependances_manquantes()` | Bibliothèques absentes : `dxf` (ezdxf), `pdf` (pypdf). |
@@ -280,6 +289,7 @@ sauvegarde de quelques secondes.
 |---|---|
 | `fonds(*demandes, **bascules)` | Charge des fonds. Sans argument, charge tout. |
 | `attendre_fonds(noms=("PCI - Bati",), delai=90.0, pas=0.5)` | Bloque jusqu'à apparition. |
+| `courbes_niveau(equidistance=None)` | Courbes de niveau sur la carte affichée (MNT LiDAR HD 0,5 m + RGE ALTI 1 m, sans lissage), maîtresse cotée toutes les 5 courbes. `None` = équidistance automatique (au plus 40 courbes sur le dénivelé). **Synchrone** : pas d'`attendre_fonds`. Couche « Courbes de niveau » créée ou mise à jour ; altitude écrite sur chaque polyligne à l'export DXF. France seulement. |
 
 Clés : `osm`, `ortho`, `ban`, `noms_voie`, `pci_bati`, `pci_parcelles`.
 Voir R4 : les quatre fonds vectoriels passent par un WFS asynchrone (`QgsTask`).
@@ -296,8 +306,8 @@ mention des sources OSM / Esri.
 |---|---|
 | `implanter_regards(axe, entraxe_max=50.0, tol_axe=0.5)` | Abscisses des regards, sans dessiner. |
 | `tracer_conduite(reseau, axe=None, points=None, entraxe_max=50.0, tol_axe=0.5, vider=False, diametre=None, materiau=None)` | Conduite + regards. |
-| `creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati", vider=False, diametre=None, materiau=None, couche_parcelles="PCI - Parcelles", front_min=1.0, ecart_min=1.0, garde_regard=0.5)` | Un branchement centré par bâtiment riverain, jusqu'à la limite de parcelle. |
-| `branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux", distance_max=10.0, apercu=False, diametre=None, materiau=None)` | Magic Box : un branchement par parcelle (`parcelle`), bâtiment (`bati`) ou adresse BAN (`numero`) riveraine des conduites `conduites` (fid, None = toutes), des deux côtés ou d'un seul (`gauche` / `droite`, sens de numérisation). Cibles déjà raccordées ignorées. `apercu=True` : propositions sans écriture. Rend `propositions`, `ecartes` (cible, cause), `faits`, `echecs`. |
+| `creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati", vider=False, diametre=None, materiau=None, couche_parcelles="PCI - Parcelles", front_min=1.0, ecart_min=1.0, garde_regard=0.5, ecart_reseau=1.0, branchement_min=0.1)` | Un branchement centré par bâtiment riverain, jusqu'à la limite de parcelle, à `ecart_reseau` des branchements des autres réseaux. Branchement de moins de `branchement_min` écarté (cause dans `batis_ecartes`). Si l'écart pousse le rayon hors de la parcelle, le piquage revient au centre du front (bâtiment listé dans `ecart_non_tenu`) plutôt que de perdre le branchement. AEP + `vider=True` : les robinets de branchement orphelins sont supprimés. |
+| `branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux", distance_max=10.0, apercu=False, diametre=None, materiau=None)` | Magic Box : un branchement par parcelle (`parcelle`), bâtiment (`bati`) ou adresse BAN (`numero`) riveraine des conduites `conduites` (fid, None = toutes), des deux côtés ou d'un seul (`gauche` / `droite`, sens de numérisation). Cibles déjà raccordées ignorées ; piquage tenu à 1 m d'un branchement d'un autre réseau sur la même façade ; branchement de moins de 0,10 m écarté. `apercu=True` : propositions sans écriture. Rend `propositions`, `ecartes` (cible, cause), `avertissements` (couche de fond chargée sur une autre zone que les tronçons), `faits`, `echecs`. |
 | `inserer_regard(point, reseau=None)` | Insère un regard et coupe la conduite. En AEP, le nœud créé est sans type (coude) : utiliser `appareil_aep`. |
 | `supprimer(reseau, role, ids)` | Suppression brute par identifiant. |
 | `vider(reseau, roles=…)` | Vide les couches métier. |
@@ -318,6 +328,13 @@ mitoyens ont des fronts différents, donc des piquages différents : la
 superposition qu'un piquage « au point le plus proche » produisait sur le coin
 partagé n'est plus possible.
 
+Un branchement d'un **autre réseau** (AEP / EU / EP) qui dessert la même façade
+tient le piquage à `ecart_reseau` (défaut 1 m) : sur des conduites parallèles,
+l'EU tracé après l'AEP superposait sinon ses branchements aux siens. Le
+décalage va vers l'aval s'il reste dans le front du bâtiment, vers l'amont
+sinon ; `ecart_reseau=0` rend le comportement d'avant. `branchements_auto`
+applique la même règle.
+
 Un bâtiment dont le front vaut moins de `front_min` (défaut 1 m) est écarté :
 son emprise entière se projette sur un nœud terminal, il est donc *après* le
 bout du chantier — typiquement la voie transversale d'un carrefour. Motifs
@@ -327,6 +344,13 @@ l'ancien comportement.
 `ecart_min` (1 m) et `garde_regard` (0,5 m) déplacent le piquage le long de la
 conduite quand deux branchements se touchent ou qu'un piquage tombe sur une
 chambre ; ils ne déplacent jamais le tabouret.
+
+Un branchement plus court que `branchement_min` (défaut 0,10 m, le seuil de la
+Magic Box) n'est pas tracé : la conduite longe la façade ou la limite de
+parcelle, et le tabouret tomberait sur le piquage. Il est listé dans
+`batis_ecartes` avec sa longueur. Une conduite à 0,30 m d'une façade donne un
+branchement de 0,29 m, qui reste tracé : relever le seuil pour l'écarter.
+`branchement_min=0` rend le comportement d'avant.
 
 `couche_parcelles` introuvable, le branchement s'arrête sur la façade — repli,
 pas défaut. Échecs listés dans `echecs`, pas levés. `couche_bati` n'est qu'un
@@ -342,8 +366,8 @@ nom de couche : toute couche de polygones du projet convient.
 | `saisir(reseau, role, valeurs, ou=None)` | Écrit des attributs en masse. |
 | `extremites(reseau, pres_de=None)` | Rend `amont`, `aval`, `amont_fid`, `aval_fid`, `nommes`, `repere`. `pres_de` = nom de voie, `[x, y]` L93 ou `QgsGeometry`. |
 | `tn_mnt(reseau, roles=('regard','tabouret'), ecraser=True)` | TN depuis le MNT IGN : LiDAR HD si la dalle existe, RGE ALTI sinon. Source rendue ouvrage par ouvrage. |
-| `renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1, de=None, vers=None)` | Amont → aval. En AEP : un compteur par type d'appareil (`V01`, `RB01`, `PI01`…) à partir de `depart`, préfixes ignorés ; coudes, tés, réductions, bouchons et raccordements non numérotés. |
-| `appareil_aep(point, type_appareil)` | AEP : donne le type au nœud sous `point` (QgsPointXY ou `[x, y]`), ou insère un nœud sur la conduite la plus proche (≤ 5 m) et la coupe. Types : `vanne`, `robinet_branchement`, `ventouse`, `vidange`, `poteau_incendie`, `bouche_incendie`, `reducteur_pression`, `compteur`, `raccordement_existant`, `te`, `reducteur_dn`, `coude`, `bouchon`. |
+| `renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1, de=None, vers=None)` | Amont → aval. EU/EP : retourne les conduites dessinées à contre-sens (`conduites_retournees`). En AEP : un compteur par type d'appareil (`V01`, `RB01`, `PI01`…) à partir de `depart`, préfixes ignorés ; coudes, tés, réductions, bouchons et raccordements non numérotés. |
+| `appareil_aep(point, type_appareil)` | AEP : donne le type au nœud sous `point` (QgsPointXY ou `[x, y]`), ou insère un nœud sur la conduite la plus proche (≤ 5 m) et la coupe ; le nœud inséré reçoit TN, fil d'eau et profondeur interpolés (`cotes`). Types : `vanne`, `robinet_branchement`, `ventouse`, `vidange`, `poteau_incendie`, `bouche_incendie`, `reducteur_pression`, `compteur`, `raccordement_existant`, `te`, `reducteur_dn`, `coude`, `bouchon`. |
 | `couverture_aep(couverture=None)` | AEP : fil d'eau = TN − couverture − DN et profondeur = TN − fil d'eau, sur tous les nœuds et compteurs qui ont un TN. `None` = couverture de la Configuration rapide (1,00 m). |
 | `caler_cotes(reseau, tn=None, ancrage=None, pente=None, tabourets=None)` | TN, profondeurs, fils d'eau. |
 | `recalculer_pentes(reseau="EU", tolerance=0.05)` | Pentes depuis les fils d'eau. |
@@ -425,7 +449,7 @@ Retour = état obtenu, pas arguments reçus. Rôle inconnu → lève.
 | `exporter(dossier=None, pdf_complet=True, fonds_wms=True, **reglages)` | Export synchrone. |
 | `exporter_async(...)` | Rend un ticket, main rendue en 0,000 s. |
 | `tache(ticket)` | État : `en cours`, `fini`, `erreur`, `inconnu`. |
-| `exporter_dxf(dossier=None, emprise=None)` | DXF 2018 de l'emprise visible. |
+| `exporter_dxf(dossier=None, emprise=None)` | DXF 2018 (AC1032, `$INSUNITS` = mètres) de l'emprise visible. Fichier déjà présent : écrasé (la question d'écrasement, répondue oui, est dans `messages`) ; `fichiers` liste les DXF écrits, réécrits compris. |
 | `controle_stareau(type_fichier="ASS")` | Conformité CNIG/ASTEE. `"ASS"` = assainissement EU/EP, `"EAU"` = réseau AEP. |
 | `exporter_stareau(parametres, chemin)` | GeoPackage StaR-Eau. `parametres["type_fichier"] = "EAU"` exporte le réseau AEP (tables `aep_*`), sinon l’assainissement. |
 
@@ -443,7 +467,7 @@ dans sa clé `sondage`.
 
 | Fonction | Rôle |
 |---|---|
-| `importer_dxf(fichier, sortie=None, **options)` | DXF/DWG → GeoPackage. |
+| `importer_dxf(fichier, sortie=None, **options)` | DXF/DWG → GeoPackage (`sortie`), système source = celui du projet. Options : paramètres de l'algorithme (`LAYERS`, `SRC_EPSG`, `MODE`…). `LOAD` vaut vrai par défaut (une couche par calque DAO ajoutée au projet) ; `OVERWRITE` faux : un GeoPackage existant n'est pas écrasé sans `OVERWRITE=True`. |
 | `importer_star_dt(fichiers, dossier_sortie, types=None)` | Star-DT → couches SIG. |
 
 Étiquettes récupérées depuis un DXF 2018 seulement ; perdues en 2013.

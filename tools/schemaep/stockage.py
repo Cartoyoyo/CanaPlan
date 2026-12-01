@@ -15,6 +15,7 @@ gardé à part (orphelin) et réécrit tel quel au prochain enregistrement.
 """
 import json
 import math
+import os
 from datetime import datetime
 
 from qgis.core import (Qgis, QgsFeature, QgsField, QgsFields, QgsMemoryProviderUtils, QgsVectorFileWriter,
@@ -171,6 +172,15 @@ def lire_gpkg(gpkg_path, couches):
     """Relit la table schema_aep et rattache chaque schéma à son nœud
     (tables d'avant la colonne `couche` : tous sur la couche des nœuds)."""
     mag = Magasin()
+    # Un projet sans schéma n'a pas de table : la demander à QgsVectorLayer
+    # écrivait « Impossible de trouver la couche schema_aep » (OGR) à chaque
+    # enregistrement et à chaque chargement.
+    from osgeo import ogr
+    ds = ogr.Open(gpkg_path) if gpkg_path and os.path.exists(gpkg_path) else None
+    present = ds is not None and ds.GetLayerByName(TABLE) is not None
+    ds = None
+    if not present:
+        return mag
     lay = QgsVectorLayer('%s|layername=%s' % (gpkg_path, TABLE), TABLE, 'ogr')
     if not lay.isValid():
         return mag

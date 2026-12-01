@@ -909,7 +909,10 @@ def territoire(nom=None):
             "deformation_pct": diag["deformation_pct"],
             "crs_ok": diag["ok"], "message": diag["message"] or None,
             "couche_bati": terr.couche_bati(),
-            "couche_parcelles": terr.couche_parcelles()}
+            "couche_parcelles": terr.couche_parcelles(),
+            # Pour les recettes : `si_non: @terr.hors_france` saute un verbe
+            # reserve a la France (tn_mnt) au lieu d'echouer.
+            "hors_france": not terr.est_france(projet)}
 
 
 def enregistrer(chemin=None):
@@ -1089,7 +1092,8 @@ def _tangente(axe, s, pas=0.5):
     return dx / norme, dy / norme
 
 
-def _espacer_piquages(cibles, axes, couche_regard, ecart_min, garde_regard):
+def _espacer_piquages(cibles, axes, couche_regard, ecart_min, garde_regard,
+                      autres_reseaux=(), ecart_reseau=0.0, portee=None):
     """Ecarte les piquages entre eux et des chambres, sur place.
 
     Une seule passe en avancant : les cibles sont triees par abscisse, et
@@ -1097,9 +1101,16 @@ def _espacer_piquages(cibles, axes, couche_regard, ecart_min, garde_regard):
     chambres interdisent. Repousser vers l'aval plutot que de choisir le cote
     le plus proche garde l'ordre des branchements identique a l'ordre des
     maisons — c'est lui que la renumerotation suit ensuite.
+
+    `autres_reseaux` : arrivees des branchements des autres reseaux, tenues a
+    `ecart_reseau` quand elles sont a moins de `portee` de l'axe. Sur des
+    conduites paralleles, deux branchements de la meme maison seraient sinon
+    confondus. Le decalage va vers l'aval s'il reste dans le front de rue de
+    la cible (`c["front"]`), vers l'amont sinon.
     """
-    if not (ecart_min or garde_regard):
+    if not (ecart_min or garde_regard or (ecart_reseau and autres_reseaux)):
         return
+    # (abscisse interdite, garde, repli possible vers l'amont)
     interdits = {i: [] for i in range(len(axes))}
     if garde_regard:
         for f in couche_regard.getFeatures():
@@ -1108,7 +1119,13 @@ def _espacer_piquages(cibles, axes, couche_regard, ecart_min, garde_regard):
             g = f.geometry()
             i = min(range(len(axes)), key=lambda k: axes[k].distance(g))
             if axes[i].distance(g) <= garde_regard:
-                interdits[i].append(axes[i].lineLocatePoint(g))
+                interdits[i].append((axes[i].lineLocatePoint(g), garde_regard, False))
+    if ecart_reseau:
+        for p in autres_reseaux:
+            g = QgsGeometry.fromPointXY(p)
+            i = min(range(len(axes)), key=lambda k: axes[k].distance(g))
+            if portee is None or axes[i].distance(g) <= portee:
+                interdits[i].append((axes[i].lineLocatePoint(g), ecart_reseau, True))
     for i in interdits:
         interdits[i].sort()
 
@@ -1116,11 +1133,19 @@ def _espacer_piquages(cibles, axes, couche_regard, ecart_min, garde_regard):
     precedent = {}
     for c in cibles:
         i, s = c["axe"], c["s"]
-        if i in precedent:
-            s = max(s, precedent[i] + ecart_min)
-        for sr in interdits[i]:
-            if abs(s - sr) < garde_regard:
-                s = sr + garde_regard
+        plancher = precedent[i] + ecart_min if i in precedent else 0.0
+        s = max(s, plancher)
+        front = c.get("front")
+        for sr, garde, repli in interdits[i]:
+            if abs(s - sr) >= garde:
+                continue
+            s_aval, s_amont = sr + garde, sr - garde
+            if (repli and front is not None and s_amont >= plancher
+                    and not front[0] <= s_aval <= front[1]
+                    and front[0] <= s_amont <= front[1]):
+                s = s_amont
+            else:
+                s = s_aval
         s = min(max(s, 0.0), axes[i].length())
         c["s"] = s
         precedent[i] = s
@@ -1183,7 +1208,8 @@ def _arrivee_branchement(pa, axe, s, bati, parcelles, distance_max):
 def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
                        vider=False, diametre=None, materiau=None,
                        couche_parcelles="PCI - Parcelles", front_min=1.0,
-                       ecart_min=1.0, garde_regard=0.5):
+                       ecart_min=1.0, garde_regard=0.5, ecart_reseau=1.0,
+                       branchement_min=0.1):
     """Un branchement centré par bâtiment riverain, jusqu'à la limite de parcelle.
 
     Chaque bâtiment à moins de `distance_max` du réseau reçoit un branchement
@@ -1218,6 +1244,18 @@ def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
     chambre. Ils déplacent le piquage le long de la conduite, jamais le
     tabouret, qui reste en face du bâtiment.
 
+    `ecart_reseau` tient chaque piquage à cette distance (1 m) d'un
+    branchement d'un AUTRE réseau qui dessert la même façade : sans lui, un
+    réseau EU tracé après l'AEP sur une conduite parallèle superpose ses
+    branchements aux siens. `ecart_reseau=0` rend le comportement d'avant.
+    Même règle que la Magic Box (`branchements_auto`).
+
+    `branchement_min` (0,10 m, seuil de la Magic Box) écarte un branchement
+    plus court : conduite tracée contre la façade ou la limite de parcelle,
+    le tabouret tomberait sur le piquage (0,29 m mesuré à 0,30 m d'une
+    façade). La cause et la longueur sont rendues dans `batis_ecartes`.
+    `branchement_min=0` rend le comportement d'avant.
+
     `couche_parcelles` absente ou introuvable, le branchement s'arrête sur la
     façade : c'est le repli, pas le défaut — le tabouret se pose en limite de
     propriété, et c'est la parcelle qui la porte.
@@ -1233,6 +1271,12 @@ def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
     if vider:
         for role in ("branchement", "tabouret"):
             _vider(jeu[role])
+        if reseau == "AEP":
+            # Les robinets de branchement sont des noeuds de la conduite : vider
+            # les branchements les laissait orphelins, ils s'accumulaient a
+            # chaque relance et bloquaient les piquages suivants (garde_regard).
+            from .aep_topo import synchroniser_robinets
+            synchroniser_robinets(jeu)
 
     bati = None
     for c in QgsProject.instance().mapLayers().values():
@@ -1284,24 +1328,81 @@ def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
                                      % (s_max - s_min)})
             continue
         cibles.append({"bati": f.id(), "geom": QgsGeometry(g),
-                       "axe": i_axe, "s": 0.5 * (s_min + s_max)})
+                       "axe": i_axe, "s": 0.5 * (s_min + s_max),
+                       "s0": 0.5 * (s_min + s_max),
+                       "front": (s_min, s_max)})
 
-    # Piquages : d'abord ecartes les uns des autres et des chambres, ensuite
-    # seulement projetes. Deplacer le piquage ne deplace pas le tabouret : le
-    # branchement s'incline un peu, il ne change pas de maison.
-    _espacer_piquages(cibles, axes, jeu["regard"], ecart_min, garde_regard)
+    # Piquages : d'abord ecartes les uns des autres, des chambres et des
+    # branchements des autres reseaux, ensuite seulement projetes. Deplacer le
+    # piquage ne deplace pas le tabouret : le branchement s'incline un peu, il
+    # ne change pas de maison.
+    from .magic_branchements import _arrivees_autres_reseaux
+    _espacer_piquages(cibles, axes, jeu["regard"], ecart_min, garde_regard,
+                      _arrivees_autres_reseaux(jeu["branchement"]),
+                      ecart_reseau, portee=distance_max + 2.0)
 
+    ecart_non_tenu = []
+    trop_courts = {}        # bâtiment -> longueur du branchement écarté
     for c in cibles:
         axe = axes[c["axe"]]
         c["pa"] = QgsPointXY(axe.interpolate(c["s"]).asPoint())
         c["pb"], c["sur_parcelle"] = _arrivee_branchement(
             c["pa"], axe, c["s"], c["geom"], parcelles, distance_max)
+        if c["pb"] is not None and c["pa"].distance(c["pb"]) < branchement_min:
+            trop_courts[c["bati"]] = c["pa"].distance(c["pb"])
+            c["pb"] = None
+        if c["pb"] is None and abs(c["s"] - c["s0"]) > 1e-6:
+            # Le decalage (ecart entre piquages, chambre, autre reseau) a pousse
+            # le rayon hors de la parcelle : mieux vaut un piquage proche d'un
+            # autre que pas de branchement du tout. On revient au centre du
+            # front de rue, et on le dit.
+            pa0 = QgsPointXY(axe.interpolate(c["s0"]).asPoint())
+            pb0, sur0 = _arrivee_branchement(pa0, axe, c["s0"], c["geom"],
+                                             parcelles, distance_max)
+            if pb0 is not None and pa0.distance(pb0) < branchement_min:
+                trop_courts[c["bati"]] = pa0.distance(pb0)
+            elif pb0 is not None:
+                c["s"], c["pa"], c["pb"], c["sur_parcelle"] = c["s0"], pa0, pb0, sur0
+                trop_courts.pop(c["bati"], None)
+                ecart_non_tenu.append(c["bati"])
+    # Le repli ne doit pas recreer ce que l'espacement interdit : deux piquages
+    # du reseau a moins de `ecart_min`, ou un piquage sur une chambre.
+    if ecart_non_tenu:
+        chambres = [f.geometry() for f in jeu["regard"].getFeatures()
+                    if not f.geometry().isEmpty()]
+        for c in cibles:
+            if c["bati"] not in ecart_non_tenu or c["pb"] is None:
+                continue
+            voisins = [o["s"] for o in cibles if o is not c
+                       and o["pb"] is not None and o["axe"] == c["axe"]]
+            pa_geom = QgsGeometry.fromPointXY(c["pa"])
+            if (ecart_min and any(abs(c["s"] - s) < ecart_min - 1e-6 for s in voisins))                     or (garde_regard and any(pa_geom.distance(g) < garde_regard - 1e-6
+                                             for g in chambres)):
+                c["pb"] = None
+                c["cause_repli"] = True
+                ecart_non_tenu.remove(c["bati"])
     retenus = [c for c in cibles if c["pb"] is not None]
     for c in cibles:
-        if c["pb"] is None:
+        if c["pb"] is None and c.get("cause_repli"):
             ecartes.append({"bati": c["bati"],
-                            "cause": "aucune limite atteinte a moins de "
-                                     "%.1f m" % distance_max})
+                            "cause": "piquage impossible sans empieter sur un "
+                                     "autre branchement (ecart_min) ou une "
+                                     "chambre (garde_regard)"})
+            continue
+        if c["pb"] is None and c["bati"] in trop_courts:
+            ecartes.append({"bati": c["bati"],
+                            "cause": "branchement de %.2f m, sous le minimum "
+                                     "de %.2f m (branchement_min) : conduite "
+                                     "contre la façade ou la limite de parcelle"
+                                     % (trop_courts[c["bati"]], branchement_min)})
+            continue
+        if c["pb"] is None:
+            facade = c["geom"].distance(QgsGeometry.fromPointXY(c["pa"]))
+            ecartes.append({"bati": c["bati"],
+                            "cause": "ni limite de parcelle ni façade dans "
+                                     "l'axe du piquage a moins de %.1f m "
+                                     "(façade la plus proche a %.1f m)"
+                                     % (distance_max, facade)})
 
     faits, echecs = 0, []
     with _defauts_temporaires("branchement_%s" % reseau.lower(),
@@ -1352,6 +1453,13 @@ def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
                 "ne couvre pas le réseau. Cadrer la carte sur le réseau, "
                 "recharger le bâti (fonds('pci_bati') puis attendre_fonds) et "
                 "relancer." % (couche_bati, distance_max))
+        elif trop_courts:
+            # Les bâtiments sont à portée : le conseil « rue large » serait faux.
+            avertissements.append(
+                "Aucun branchement : %d bâtiment(s) écarté(s), branchement plus "
+                "court que %.2f m (branchement_min) — la conduite longe la "
+                "façade ou la limite de parcelle. Détail dans batis_ecartes."
+                % (len(trop_courts), branchement_min))
         else:
             portee = 2.0 * distance_max
             au_dela = sorted(
@@ -1384,6 +1492,7 @@ def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
             "longueur_min": round(min(lb), 2) if lb else None,
             "longueur_max": round(max(lb), 2) if lb else None,
             "diametre": pose.get("diametre"), "materiau": pose.get("materiau"),
+            "ecart_non_tenu": ecart_non_tenu,
             "echecs": echecs, "messages": sf.messages}
 
 
@@ -1445,9 +1554,18 @@ class _defauts_temporaires:
     def __init__(self, cle, diametre=None, materiau=None):
         self.cle = cle
         self.pose = {}
-        if diametre is not None:
+        # None ou "" : garder la valeur de la Configuration. Les recettes
+        # declarent "" (et pas null, qui voudrait dire « a fournir ») pour
+        # que chaque reseau prenne ses propres defauts — EP 311, AEP 110 FD.
+        if diametre not in (None, ""):
+            # Depuis Processing, les parametres de recette arrivent en texte.
+            if isinstance(diametre, str):
+                try:
+                    diametre = int(float(diametre.replace(",", ".")))
+                except ValueError:
+                    raise RuntimeError("Diametre illisible : %r" % diametre)
             self.pose["diametre"] = diametre
-        if materiau is not None:
+        if materiau not in (None, ""):
             self.pose["materiau"] = materiau
         self.avant = None
 
@@ -1640,11 +1758,83 @@ def renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1,
     finally:
         rt._PrefixDialog = origine
 
+    # Numerotation et dessin doivent dire la meme chose : REU01 en amont ET
+    # chaque conduite dessinee de l'amont vers l'aval. Sans cela la pente,
+    # calculee dans le sens du dessin, sortait negative sur tout un reseau
+    # pourtant bien cote des que l'exutoire etait au debut de l'axe OSM.
+    # Gravitaire seulement : l'AEP, sous pression, n'a pas de sens d'ecoulement.
+    retournees = []
+    if reseau in ("EU", "EP"):
+        retournees = _orienter_conduites(jeu, aval.id())
+        if retournees:
+            recalculer_pentes(reseau)
+
     return {"regards": [f["nom"] for f in sorted(
                 jeu["regard"].getFeatures(), key=lambda f: f["nom"] or "")],
             "tabourets": sorted(f["nom"] for f in jeu["tabouret"].getFeatures()
                                 if f["nom"]),
+            "conduites_retournees": len(retournees),
             "messages": sf.messages}
+
+
+def _orienter_conduites(jeu, aval_fid):
+    """Met chaque conduite dans le sens de l'ecoulement, vers `aval_fid`.
+
+    Le sens d'un troncon se lit sur son rang dans le graphe compte depuis
+    l'aval : l'extremite la plus eloignee de l'exutoire est l'amont. Une
+    conduite dessinee a l'envers est retournee, et l'abscisse de piquage
+    (`pk_debut`, mesuree depuis le debut du dessin) des branchements qu'elle
+    porte devient `longueur - pk`. Un troncon dont les deux extremites sont au
+    meme rang (maille) est laisse tel quel. Rend les fid retournes.
+    """
+    from collections import deque
+    from .graph_utils import build_graph
+    conduite, branchement = jeu["conduite"], jeu.get("branchement")
+    graphe, regards = build_graph(conduite, jeu["regard"])
+    if aval_fid not in graphe:
+        return []
+    rang = {aval_fid: 0}
+    file = deque([aval_fid])
+    while file:
+        n = file.popleft()
+        for _feat, voisin in graphe.get(n, []):
+            if voisin not in rang:
+                rang[voisin] = rang[n] + 1
+                file.append(voisin)
+
+    geoms, longueurs, vus = {}, {}, set()
+    for n, aretes in graphe.items():
+        for feat, voisin in aretes:
+            if feat.id() in vus or rang.get(n) is None                     or rang.get(voisin) is None or rang[n] == rang[voisin]:
+                continue
+            vus.add(feat.id())
+            line = feat.geometry().asPolyline()
+            debut = QgsPointXY(line[0])
+            p_n = QgsPointXY(regards[n].geometry().asPoint())
+            p_v = QgsPointXY(regards[voisin].geometry().asPoint())
+            debut_en_n = debut.distance(p_n) <= debut.distance(p_v)
+            amont_en_n = rang[n] > rang[voisin]
+            if debut_en_n != amont_en_n:
+                g = QgsGeometry(feat.geometry().constGet().reversed())
+                geoms[feat.id()] = g
+                longueurs[feat.id()] = g.length()
+    if not geoms:
+        return []
+
+    conduite.dataProvider().changeGeometryValues(geoms)
+    conduite.triggerRepaint()
+    if branchement is not None and branchement.fields().indexOf("pk_debut") >= 0:
+        i_pk = branchement.fields().indexOf("pk_debut")
+        amap = {}
+        for br in branchement.getFeatures():
+            cid, pk = _nb(br["id_conduite"]), _nb(br["pk_debut"])
+            if cid is None or pk is None or int(cid) not in longueurs:
+                continue
+            amap[br.id()] = {i_pk: round(max(0.0, longueurs[int(cid)] - pk), 3)}
+        if amap:
+            branchement.dataProvider().changeAttributeValues(amap)
+            branchement.triggerRepaint()
+    return sorted(geoms)
 
 
 def tn_mnt(reseau, roles=("regard", "tabouret"), ecraser=True):
@@ -2156,6 +2346,38 @@ def fonds(*demandes, **bascules):
             "note": "WFS asynchrone : voir attendre_fonds()."}
 
 
+def courbes_niveau(equidistance=None):
+    """Courbes de niveau sur la carte affichée, depuis les MNT de l'IGN.
+
+    MNT LiDAR HD 0,5 m complété par le RGE ALTI 1 m, **sans lissage** : les
+    courbes suivent le terrain que `tn_mnt` lit pour les regards. Une
+    maîtresse cotée toutes les 5 courbes. `equidistance` en m (0.1, 0.25,
+    0.5, 1, 2, 5…) ; None = automatique : la plus petite de 0,5 / 1 / 2 / 5 m qui
+    garde au plus 40 courbes sur le dénivelé de l'emprise.
+
+    **Synchrone**, contrairement à `fonds()` : la couche « Courbes de niveau »
+    existe au retour, pas besoin d'`attendre_fonds()`. Elle est créée, ou mise
+    à jour sur place si elle existe déjà. Cadrer la carte d'abord ; au-delà
+    de 2 km de côté, RGE ALTI 1 m seul ; au-delà de 5 km, refus. France
+    seulement. À l'export DXF, chaque courbe porte son altitude.
+
+    Rend `nombre`, `equidistance`, `auto`, `source` (lidar, mixte, rge),
+    `zmin`, `zmax`, `chemin` (GeoPackage temporaire, copié dans le .bet à
+    l'enregistrement).
+    """
+    _france_seulement("courbes_niveau")
+    if equidistance is not None:
+        equidistance = _nb(equidistance)
+        if equidistance is None or equidistance <= 0:
+            raise RuntimeError("Équidistance invalide : %r (m, > 0 ; None = "
+                               "automatique)." % (equidistance,))
+    with sans_fenetre() as sf:
+        res = _plugin().charger_courbes_niveau(equidistance, synchrone=True)
+    res = dict(res or {})
+    res["messages"] = sf.messages
+    return res
+
+
 def attendre_fonds(noms=("PCI - Bati",), delai=90.0, pas=0.5):
     """Bloque jusqu'à l'apparition des couches WFS, ou expiration du délai.
 
@@ -2483,10 +2705,14 @@ def cubature(reseau="EU", reglages=None):
     cfg = dict(get_cubature_config())
     cfg.update(reglages or {})
     lignes = calculer_cubature_reseau(_couches(reseau), cfg, reseau)
+    # Seules les grandeurs additives se totalisent (longueurs, surfaces,
+    # volumes) ; err_* se compte. Sommer diametres, pentes ou cotes ne veut rien dire.
     totaux = {}
     for l in lignes:
         for k, v in l.items():
-            if isinstance(v, (int, float)):
+            if k in ("err_debut", "err_fin"):
+                totaux[k] = totaux.get(k, 0) + (1 if v else 0)
+            elif (k in ("l2d", "l3d", "surface", "volume") or k.startswith("vol_"))                     and isinstance(v, (int, float)):
                 totaux[k] = round(totaux.get(k, 0) + v, 3)
     return {"reseau": reseau, "lignes": lignes, "totaux": totaux,
             "config": cfg, "nombre": len(lignes)}
@@ -2524,11 +2750,28 @@ def appareil_aep(point, type_appareil):
     feat = QgsFeature(noeuds.fields())
     feat.setGeometry(QgsGeometry.fromPointXY(proj))
     feat.setAttribute("type", type_appareil)
+    # Cotes interpolees entre les deux noeuds de la conduite coupee : un noeud
+    # insere sans TN echappait a `couverture_aep` et sortait vide des profils.
+    cotes = {}
+    g = cond.geometry()
+    line = g.asPolyline()
+    if len(line) >= 2 and g.length() > 0:
+        t = g.lineLocatePoint(QgsGeometry.fromPointXY(proj)) / g.length()
+        a, _da = nearest_point_feature(noeuds, QgsPointXY(line[0]), TOL_SNAP_M)
+        b, _db = nearest_point_feature(noeuds, QgsPointXY(line[-1]), TOL_SNAP_M)
+        for champ in ("tn", "fe_radier", "profondeur"):
+            if a is None or b is None or noeuds.fields().indexOf(champ) < 0:
+                continue
+            va, vb = _nb(a[champ]), _nb(b[champ])
+            if va is not None and vb is not None:
+                cotes[champ] = round(va + (vb - va) * t, 3)
+                feat.setAttribute(champ, cotes[champ])
     noeuds.startEditing()
     noeuds.addFeature(feat)
     noeuds.commitChanges()
     outil._split_conduite(jeu["conduite"], cond, proj, jeu.get("branchement"))
-    return {"type": type_appareil, "insere": True, "x": proj.x(), "y": proj.y()}
+    return {"type": type_appareil, "insere": True, "x": proj.x(), "y": proj.y(),
+            "cotes": cotes}
 
 
 def branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux",
@@ -2545,7 +2788,10 @@ def branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux",
 
     Même moteur que le bouton Magic Box : piquage perpendiculaire au milieu du
     front de rue, arrêt sur la limite de parcelle, cibles déjà raccordées
-    laissées telles quelles. `apercu=True` rend les propositions sans rien
+    laissées telles quelles, piquage tenu à 1 m (`ECART_RESEAU`) d'un
+    branchement d'un autre réseau sur la même façade, branchement de moins de
+    0,10 m (`LONGUEUR_MIN`) écarté. `avertissements` signale une couche de
+    fond chargée sur une autre zone que les tronçons (aucune cible, sinon). `apercu=True` rend les propositions sans rien
     écrire ; sinon elles sont tracées par l'outil branchement (tabouret,
     robinet AEP, contrôle topologique), avec `diametre` / `materiau` pour ce
     seul appel, standard du réseau sinon.
@@ -2568,7 +2814,10 @@ def branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux",
                      "limite": [round(p["pb"].x(), 3), round(p["pb"].y(), 3)]}
                     for p in res["propositions"]]
     sortie = {"reseau": reseau, "mode": mode, "cote": cote,
-              "propositions": propositions, "ecartes": res["ecartes"]}
+              "propositions": propositions, "ecartes": res["ecartes"],
+              "avertissements": [MB.texte_hors_zone(h) for h in
+                                 MB.couches_hors_zone(mode, jeu["conduite"], fids,
+                                                      distance_max)]}
     if apercu or not res["propositions"]:
         sortie["faits"] = 0
         return sortie
@@ -2628,6 +2877,11 @@ def exporter_dxf(dossier=None, emprise=None):
 
     Les étiquettes ne survivent qu'en DXF 2018 ; en 2013 elles sont perdues.
     Nécessite ezdxf (voir `dependances_manquantes()`).
+
+    `fichiers` : les DXF écrits par l'appel, y compris un fichier du même nom
+    réécrit — la confirmation d'écrasement reçoit oui. Seuls les noms nouveaux
+    étaient rendus : un second export dans le même dossier renvoyait une liste
+    vide alors que le fichier avait bien été remplacé.
     """
     import glob
     canvas = _iface().mapCanvas()
@@ -2636,11 +2890,16 @@ def exporter_dxf(dossier=None, emprise=None):
         canvas.refresh()
     dossier = _chemin(dossier or os.path.join("~", "Documents", "CanaPlan"))
     os.makedirs(dossier, exist_ok=True)
-    avant = set(glob.glob(os.path.join(dossier, "*.dxf")))
+    def _dates():
+        return {p: os.path.getmtime(p)
+                for p in glob.glob(os.path.join(dossier, "*.dxf"))}
+
+    avant = _dates()
     with sans_fenetre() as sf:
         _plugin()._export_dxf_direct(out_dir=dossier)
-    nouveaux = sorted(set(glob.glob(os.path.join(dossier, "*.dxf"))) - avant)
-    return {"fichiers": nouveaux, "messages": sf.messages}
+    ecrits = sorted(p for p, t in _dates().items()
+                    if p not in avant or t > avant[p])
+    return {"fichiers": ecrits, "messages": sf.messages}
 
 
 def controle_stareau(type_fichier="ASS"):
@@ -2693,13 +2952,20 @@ def importer_dxf(fichier, sortie=None, **options):
     Les étiquettes ne sont récupérées que depuis un DXF 2018. Nécessite ezdxf.
     """
     import processing
+    from .dxf_convert.alg_cad_to_gis_convert import AlgCadToGisConvert
     fichier = os.path.expanduser(fichier)
     sortie = os.path.expanduser(sortie or os.path.splitext(fichier)[0] + ".gpkg")
-    params = {"INPUT": fichier, "OUTPUT": sortie}
+    # L'algorithme est joue directement : son fournisseur n'est pas inscrit au
+    # registre Processing (seul `canaplan` l'est), et l'ancien appel par nom
+    # « cad_to_gis:convert » echouait toujours. Le systeme source vaut celui
+    # du projet : le defaut de l'algorithme (EPSG:3826) n'a rien de francais.
+    srid = QgsProject.instance().crs().postgisSrid() or 2154
+    params = {"INPUT": fichier, "OUT_GPKG": sortie, "SRC_EPSG": srid}
     params.update(options)
     with sans_fenetre() as sf:
-        res = processing.run("cad_to_gis:convert", params)
-    return {"sortie": res.get("OUTPUT", sortie), "messages": sf.messages}
+        res = processing.run(AlgCadToGisConvert(), params)
+    return {"sortie": res.get("OUT_GPKG") or sortie,
+            "resume": res.get("SUMMARY"), "messages": sf.messages}
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -2748,10 +3014,21 @@ def verifier(reseau="EU"):
     """
     jeu = _couches(reseau)
     manques = {}
-    for role, champs in (("regard", ("nom", "tn", "profondeur", "fe_radier")),
-                         ("tabouret", ("nom", "tn", "profondeur", "fe_entree")),
-                         ("conduite", ("diametre", "materiau", "pente")),
-                         ("branchement", ("diametre", "materiau", "cote_piquage"))):
+    # Memes champs que le Tableau de saisie (diametre des regards et tabourets
+    # compris), pour que les deux comptes de valeurs manquantes concordent.
+    # AEP : reseau sous pression, ni pente ni cote de piquage ; les noeuds
+    # sans numero (coudes, tes, reductions) sont normaux.
+    aep = reseau == "AEP"
+    regles = (
+        ("regard", ("tn", "profondeur", "fe_radier") if aep
+         else ("nom", "tn", "profondeur", "fe_radier", "diametre")),
+        ("tabouret", ("nom", "tn", "profondeur", "fe_entree")
+         + (() if aep else ("diametre",))),
+        ("conduite", ("diametre", "materiau") + (() if aep else ("pente",))),
+        ("branchement", ("diametre", "materiau")
+         + (() if aep else ("cote_piquage",))),
+    )
+    for role, champs in regles:
         couche = jeu[role]
         vides = {c: 0 for c in champs if couche.fields().indexOf(c) >= 0}
         for f in couche.getFeatures():
@@ -2761,6 +3038,10 @@ def verifier(reseau="EU"):
                     vides[c] += 1
         manques[role] = {"entites": couche.featureCount(),
                          "champs_vides": {k: v for k, v in vides.items() if v}}
+    if aep:
+        return {"reseau": reseau, "renseignement": manques,
+                "conduites_en_contre_pente": [],
+                "branchements": {"sans_objet": "reseau sous pression"}}
     contre_pentes = [f.id() for f in jeu["conduite"].getFeatures()
                      if f["pente"] is not None and str(f["pente"]) != "NULL"
                      and float(f["pente"]) < 0]
@@ -3404,7 +3685,7 @@ DOMAINES = {
     "Données externes": ["adresse", "voie", "axe_de_rue"],
     "Projet": ["nouveau_projet", "territoire", "charger", "enregistrer",
                "enregistrer_sous", "projets_recents"],
-    "Fonds de plan": ["fonds", "attendre_fonds"],
+    "Fonds de plan": ["fonds", "attendre_fonds", "courbes_niveau"],
     "Dessin": ["implanter_regards", "tracer_conduite", "creer_branchements",
                "branchements_auto", "inserer_regard", "supprimer", "vider"],
     "Attributs et cotes": ["saisir", "extremites", "renumeroter", "tn_mnt",

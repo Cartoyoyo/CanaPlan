@@ -824,7 +824,7 @@ class TableauSaisieDialog(QDialog):
 
             if role in ('regard', 'tabouret') and fname in ('tn', 'profondeur', _FE_FIELD[role]):
                 table = self.tables[role]
-                self._autofill_row(role, table, item.row())
+                self._autofill_row(role, table, item.row(), edite=fname)
                 self._propagate_ouvrage(role, fid)
 
     def _editer_type(self, role, item, layer, fid):
@@ -978,7 +978,15 @@ class TableauSaisieDialog(QDialog):
             if st:
                 self._recalc_cond_row(fid)
 
-    def _autofill_row(self, role, table, row):
+    def _autofill_row(self, role, table, row, edite=None):
+        """Rétablit TN = profondeur + FE sur une ligne Regards / Tabourets.
+
+        Une valeur vide est déduite des deux autres. Quand les trois sont
+        renseignées, `edite` (champ que l'utilisateur vient de saisir) dit
+        laquelle recalculer : profondeur saisie → FE, FE saisi → profondeur,
+        TN saisi → FE (profondeur conservée, comme le TN automatique). Sans
+        `edite` (rafraîchissement par programme), rien n'est touché.
+        """
         fe_field = _FE_FIELD[role]
         idx = self._col_index[role]
         tn_it = table.item(row, idx['tn'])
@@ -991,6 +999,14 @@ class TableauSaisieDialog(QDialog):
         p = _parse_num(p_it.text())
         fe = _parse_num(fe_it.text())
         n_none = sum(v is None for v in (tn, p, fe))
+        if n_none == 0 and edite in ('tn', 'profondeur', fe_field):
+            # Les trois sont connues : on écarte la valeur à recalculer, la
+            # branche « une seule manquante » ci-dessous la redéduit.
+            if edite == fe_field:
+                p = None
+            else:
+                fe = None
+            n_none = 1
         if n_none != 1:
             return
 

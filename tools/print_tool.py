@@ -666,7 +666,7 @@ class PrintTool(QgsMapTool):
 
     def _export_dxf(self):
         from .projet_bet import project_dir
-        from .dxf_export import run_export_dxf_with_ui
+        from .dxf_export import run_export_dxf_with_ui, nom_fichier_dxf
 
         # Extent = union de toutes les emprises posées (coins, rotation incluse)
         all_corners = []
@@ -683,7 +683,7 @@ class PrintTool(QgsMapTool):
         ys = [p.y() for p in all_corners]
         extent = QgsRectangle(min(xs), min(ys), max(xs), max(ys))
 
-        default_name = self.s["titre"].replace(" ", "_") + ".dxf"
+        default_name = nom_fichier_dxf(self.s["titre"])
         out_dir  = self.s.get("output_dir")
         dxf_path = None
         if out_dir and os.path.isdir(out_dir):

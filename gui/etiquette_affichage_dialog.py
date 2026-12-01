@@ -9,7 +9,6 @@ from qgis.PyQt.QtGui import QFont, QColor
 from qgis.PyQt.QtCore import Qt
 
 from ..tools import i18n
-from ..tools import errlog
 
 _ROLES   = ('regard', 'tabouret', 'conduite', 'branchement')
 _RESEAUX = ('EU', 'EP', 'AEP')
@@ -87,21 +86,26 @@ def prefs_from_dict(d):
     if 'regards_compteur' in d:
         prefs['regards_compteur'] = bool(d['regards_compteur'])
 
-    vis = d.get('visibility', {})
+    # Une préférence absente n'est pas une erreur : réseau ajouté après coup
+    # (AEP dans un projet d'assainissement), champ apparu dans une version
+    # récente. Le défaut s'applique, sans trace dans le journal.
+    vis = d.get('visibility') or {}
     for reseau in _RESEAUX:
+        par_role = vis.get(reseau) if isinstance(vis, dict) else None
+        if not isinstance(par_role, dict):
+            continue
         for role in _ROLES:
-            try:
-                prefs['visibility'][reseau][role] = bool(vis[reseau][role])
-            except (KeyError, TypeError) as _err:
-                errlog.ignored(_err, "etiquette_affichage_dialog.prefs_from_dict:87")
+            if role in par_role:
+                prefs['visibility'][reseau][role] = bool(par_role[role])
 
-    flds = d.get('fields', {})
+    flds = d.get('fields') or {}
     for role, avail in ROLE_FIELDS_AVAIL.items():
+        par_champ = flds.get(role) if isinstance(flds, dict) else None
+        if not isinstance(par_champ, dict):
+            continue
         for f, _ in avail:
-            try:
-                prefs['fields'][role][f] = bool(flds[role][f])
-            except (KeyError, TypeError) as _err:
-                errlog.ignored(_err, "etiquette_affichage_dialog.prefs_from_dict:95")
+            if f in par_champ:
+                prefs['fields'][role][f] = bool(par_champ[f])
 
     return prefs
 

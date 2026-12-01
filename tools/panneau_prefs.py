@@ -98,10 +98,12 @@ STRUCTURE = [
             _entree('pci_bati', 'config.svg'),
             _entree('ban_vecteur', 'config.svg', 'panel_ban_vecteur'),
             _entree('nom_voie', 'config.svg'),
+            _entree('courbes_niveau', 'config.svg'),
         ]),
         _dossier('grp_fond_international', [
             _entree('monde_osm', 'config.svg'),
             _entree('monde_esri', 'config.svg'),
+            _entree('monde_topo', 'config.svg'),
             _entree('monde_bati_osm', 'config.svg'),
         ]),
     ]),

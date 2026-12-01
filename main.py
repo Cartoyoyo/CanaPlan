@@ -253,6 +253,12 @@ class ReseauAssainissementPlugin(QObject):
             self.run_pci_bati,
             checkable=False
         )
+        self.action_dict['courbes_niveau'] = self._add_action(
+            "config.svg",
+            "Courbes de niveau (emprise)",
+            self.run_courbes_niveau,
+            checkable=False
+        )
         self.action_dict['ortho_ign'] = self._add_action(
             "config.svg",
             "Ortho IGN (BD ORTHO nationale)",
@@ -269,6 +275,7 @@ class ReseauAssainissementPlugin(QObject):
         for key, label, cb in [
             ('monde_osm',      "OpenStreetMap (monde)",             self.run_monde_osm),
             ('monde_esri',     "Photo aérienne Esri (monde)",       self.run_monde_esri),
+            ('monde_topo',     "Fond topographique (OpenTopoMap)",  self.run_monde_topo),
             ('monde_bati_osm', "Bâti OpenStreetMap (monde)",        self.run_monde_bati_osm),
         ]:
             self.action_dict[key] = self._add_action(
@@ -299,7 +306,7 @@ class ReseauAssainissementPlugin(QObject):
         )
         self.action_dict['import_dxf'] = self._add_action(
             "config.svg",
-            "Importer DXF / DWG",
+            "Importer DXF",
             self.run_import_dxf,
             checkable=False
         )
@@ -449,13 +456,15 @@ class ReseauAssainissementPlugin(QObject):
     # partout : en France, ils s'ajoutent aux fonds français.
     _ACTIONS_FRANCE = ('import_star_dt', 'export_stareau', 'ban_vecteur',
                        'nom_voie', 'pci_parcelles', 'pci_bati', 'ortho_ign',
-                       'osm_desature')
+                       'osm_desature', 'courbes_niveau')
 
     # Sections du Fond de plan (menu et panneau) : (clé i18n, actions).
     _SECTIONS_FOND = (
         ('grp_fond_france', ['osm_desature', 'ortho_ign', 'pci_parcelles',
-                             'pci_bati', 'ban_vecteur', 'nom_voie']),
-        ('grp_fond_international', ['monde_osm', 'monde_esri', 'monde_bati_osm']),
+                             'pci_bati', 'ban_vecteur', 'nom_voie',
+                             'courbes_niveau']),
+        ('grp_fond_international', ['monde_osm', 'monde_esri', 'monde_topo',
+                                    'monde_bati_osm']),
     )
 
     def appliquer_territoire(self, *_args):
@@ -784,6 +793,7 @@ class ReseauAssainissementPlugin(QObject):
         project = QgsProject.instance()
         couches = {}
 
+        crees = []
         for role in ('conduite', 'branchement', 'regard', 'tabouret'):
             layer_id = get_layer_id(role, reseau)
             layer = project.mapLayer(layer_id) if layer_id else None
@@ -793,10 +803,21 @@ class ReseauAssainissementPlugin(QObject):
                 project.addMapLayer(layer, False)
                 self._get_or_create_group(reseau).addLayer(layer)
                 set_layer_id(role, reseau, layer.id())
+                crees.append(role)
             else:
                 self._ensure_fields(layer, role, reseau)
 
             couches[role] = layer
+
+        if crees:
+            # Projet déjà adossé à un GeoPackage : les nouvelles couches y vont
+            # tout de suite, au lieu de rester en mémoire jusqu'à l'enregistrement.
+            try:
+                from .tools.projet_bet import rattacher_au_gpkg
+                rattacher_au_gpkg({r: couches[r] for r in crees})
+            except Exception as _err:
+                errlog.ignored(_err, "main._get_couches:rattacher",
+                               level=Qgis.MessageLevel.Warning)
 
         if R.est_aep(reseau):
             from .tools.style_aep import publier_variables
@@ -1303,6 +1324,20 @@ class ReseauAssainissementPlugin(QObject):
                     lyr.setMinimumScale(2000)
                     lyr.setScaleBasedVisibility(True)
                     add_bottom(lyr)
+
+            # Fond topographique (OpenTopoMap), à la demande seulement : le
+            # bouton historique « tout charger » ne l'ajoute pas.
+            topo_name = territoire.NOM_TOPO
+            if opt.get('topo', False) and topo_name not in existing:
+                lyr = QgsRasterLayer(territoire.URI_TOPO, topo_name, "wms")
+                if lyr.isValid():
+                    lyr.setOpacity(0.8)
+                    add_bottom(lyr)
+                else:
+                    self.iface.messageBar().pushMessage(
+                        i18n.tr('msg_fond_carte'),
+                        i18n.tr('msg_wms_echec', nom=topo_name),
+                        level=Qgis.MessageLevel.Warning, duration=6)
         finally:
             canvas.freeze(False)
 
@@ -1351,7 +1386,7 @@ class ReseauAssainissementPlugin(QObject):
             root = QgsProject.instance().layerTreeRoot()
             idx = len(root.children())
             for i, child in enumerate(root.children()):
-                if child.name() in (osm_name, ortho_name):
+                if child.name() in (osm_name, ortho_name, topo_name):
                     idx = i
                     break
             QgsProject.instance().addMapLayer(layer, False)
@@ -1396,8 +1431,10 @@ class ReseauAssainissementPlugin(QObject):
                     ('osm', territoire.NOM_OSM, territoire.URI_OSM, 0.7,
                      lambda l: l.setMaximumScale(1000)),
                     ('ortho', territoire.NOM_ESRI, territoire.URI_ESRI, 0.75,
-                     lambda l: l.setMinimumScale(2000))):
-                if not opt.get(cle, True) or nom in existing:
+                     lambda l: l.setMinimumScale(2000)),
+                    ('topo', territoire.NOM_TOPO, territoire.URI_TOPO, 0.8,
+                     lambda l: None)):
+                if not opt.get(cle, cle != 'topo') or nom in existing:
                     continue
                 lyr = QgsRasterLayer(uri, nom, "wms")
                 if not lyr.isValid():
@@ -1421,7 +1458,7 @@ class ReseauAssainissementPlugin(QObject):
                 level=Qgis.MessageLevel.Info, duration=6)
             return
 
-        rasters = (territoire.NOM_OSM, territoire.NOM_ESRI)
+        rasters = (territoire.NOM_OSM, territoire.NOM_ESRI, territoire.NOM_TOPO)
 
         def insert_above_rasters(layer):
             root = QgsProject.instance().layerTreeRoot()
@@ -1464,6 +1501,10 @@ class ReseauAssainissementPlugin(QObject):
     def run_monde_esri(self):
         from .tools import territoire
         self._add_xyz_international(territoire.NOM_ESRI, territoire.URI_ESRI)
+
+    def run_monde_topo(self):
+        from .tools import territoire
+        self._add_xyz_international(territoire.NOM_TOPO, territoire.URI_TOPO)
 
     def run_monde_bati_osm(self):
         # Hors de tout fond de projet : la couche va en bas de légende et reste
@@ -1643,9 +1684,13 @@ class ReseauAssainissementPlugin(QObject):
             })
             layer.setRenderer(QgsSingleSymbolRenderer(symbol))
 
-            # Label parcelle — 8 pt fixe
+            # Label parcelle — 8 pt fixe, au centroïde ramené dans la parcelle.
+            # Pas de placement « Horizontal » : au 1:200 une parcelle couvre
+            # des décimètres de papier et QGIS y essaie des milliers de
+            # positions ; un export DXF de 870 m prenait 2 min 30 (07/10/2026).
             pal = self._make_label_settings(
-                '"section" || "numero"', True, Qgis.LabelPlacement.Horizontal)
+                '"section" || "numero"', True, Qgis.LabelPlacement.OverPoint)
+            pal.centroidInside = True
             layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
             layer.setLabelsEnabled(True)
             layer.triggerRepaint()
@@ -1721,7 +1766,136 @@ class ReseauAssainissementPlugin(QObject):
         }], style_cb=lambda layer, name: self._style_rue_layer(layer),
            restore_extent=(canvas, canvas.extent()))
 
+    # ------------------------------------------------------------------ courbes de niveau
 
+    def run_courbes_niveau(self):
+        """Fond de plan › France › Courbes de niveau (emprise)."""
+        from .gui.courbes_niveau_dialog import CourbesNiveauDialog
+        dlg = CourbesNiveauDialog(self.iface.mainWindow())
+        if exec_dialog(dlg) != QDialog.DialogCode.Accepted:
+            return
+        self.charger_courbes_niveau(dlg.equidistance())
+
+    def charger_courbes_niveau(self, equidistance=None, synchrone=False):
+        """Courbes de niveau sur la carte affichée, depuis les MNT de l'IGN.
+
+        LiDAR HD 0,5 m complété par le RGE ALTI 1 m, sans lissage ; une
+        maîtresse cotée toutes les 5 courbes. `equidistance` en m, None pour
+        l'automatique (selon le dénivelé de l'emprise). Relancée ailleurs, la
+        couche « Courbes de niveau » est mise à jour sur place, comme les autres
+        fonds : elle garde sa place dans la légende et son style.
+
+        `synchrone` : calcul dans le thread principal (API, recettes) ; rend le
+        compte rendu de `courbes_niveau.calculer` et lève l'erreur au lieu de
+        l'afficher. Sinon, tâche de fond et None.
+        """
+        from qgis.core import QgsLayerTreeLayer
+        from .tools import courbes_niveau as CN
+        from .tools import territoire
+        from .tools.wfs_utils import current_bbox_l93
+
+        titre = i18n.tr('cn_titre')
+        canvas = self.iface.mapCanvas()
+        bbox = tuple(float(v) for v in current_bbox_l93(canvas).split(",")[:4])
+        cote = CN.cote_emprise(bbox)
+        if cote > CN.COTE_MAX:
+            texte = i18n.tr('cn_emprise_trop_grande', cote="%.0f" % cote,
+                            maxi="%.0f" % CN.COTE_MAX)
+            if synchrone:
+                raise CN.ErreurCourbes(texte)
+            self.iface.messageBar().pushMessage(
+                titre, texte, level=Qgis.MessageLevel.Warning, duration=8)
+            return None
+        sep = "." if i18n.langue() == "en" else ","
+        rasters = {"OSM Desature", "Ortho IGN (BD ORTHO nationale)",
+                   territoire.NOM_OSM, territoire.NOM_ESRI}
+
+        def inserer(layer):
+            # Au-dessus des fonds raster (sinon cachées sous l'ortho), sous le
+            # bâti, les parcelles et les réseaux.
+            racine = QgsProject.instance().layerTreeRoot()
+            idx = len(racine.children())
+            for i, enfant in enumerate(racine.children()):
+                if enfant.name() in rasters:
+                    idx = i
+                    break
+            QgsProject.instance().addMapLayer(layer, False)
+            racine.insertChildNode(idx, QgsLayerTreeLayer(layer))
+
+        resultat, erreur = {}, []
+
+        def info(res):
+            resultat.update(res)
+            couche = next((c for c in QgsProject.instance().mapLayers().values()
+                           if c.name() == CN.NOM_COUCHE), None)
+            if couche is not None:
+                couche.setCustomProperty("canaplan/equidistance", res["equidistance"])
+            if not res["nombre"]:
+                return
+            self.iface.messageBar().pushMessage(titre, i18n.tr(
+                'cn_info', eq=CN.nombre_decimal(res["equidistance"], sep),
+                auto=i18n.tr('cn_info_auto') if res["auto"] else "",
+                m=CN.nombre_decimal(res["equidistance"] * CN.MAITRESSE_TOUTES, sep),
+                source=CN.libelle_source(res["source"])),
+                level=Qgis.MessageLevel.Info, duration=8)
+
+        def fetch(on_done):
+            if not synchrone:
+                return CN.calculer_async(titre, bbox, equidistance, sep, on_done, info)
+            try:
+                res = CN.calculer(bbox, equidistance, sep)
+            except Exception as exc:
+                erreur.append(exc)
+                on_done([], [str(exc)])
+                return None
+            on_done([{"name": CN.NOM_COUCHE, "path": res["chemin"],
+                      "count": res["nombre"], "insecure": False}], [])
+            info(res)
+            return None      # déjà rendu compte : pas de « téléchargement en cours »
+
+        self._load_wfs_async(titre, [], style_cb=self._style_courbes_layer,
+                             insert_cb=inserer,
+                             restore_extent=(canvas, canvas.extent()), fetch=fetch)
+        if erreur:
+            raise erreur[0]
+        return resultat or None
+
+    def _style_courbes_layer(self, layer, _name=None):
+        """Intermédiaires brun clair fines, maîtresses brun foncé cotées.
+
+        Rendu validé sur planche le 07/11/2026 (variante sans lissage). Le
+        style lit les champs `maitresse` et `cote` écrits au calcul : il vaut
+        pour toute équidistance, 0,25 m compris (cotes « 401,25 »).
+        """
+        from qgis.core import (QgsLineSymbol, QgsRuleBasedRenderer,
+                               QgsVectorLayerSimpleLabeling)
+        racine = QgsRuleBasedRenderer.Rule(None)
+        for couleur, epaisseur, filtre, cle in (
+                ("#C49A6C", "0.15", '"maitresse" = 0', 'cn_intermediaire'),
+                ("#8B4513", "0.35", '"maitresse" = 1', 'cn_maitresse')):
+            symbole = QgsLineSymbol.createSimple({
+                'color': couleur, 'width': epaisseur,
+                'capstyle': 'round', 'joinstyle': 'round'})
+            racine.appendChild(QgsRuleBasedRenderer.Rule(
+                symbole, 0, 0, filtre, i18n.tr(cle)))
+        layer.setRenderer(QgsRuleBasedRenderer(racine))
+
+        pal = self._make_label_settings('cote', False, Qgis.LabelPlacement.Line,
+                                        size=6.5, rgb=(139, 69, 19))
+        pal.placementFlags = Qgis.LabelLinePlacementFlag.OnLine
+        pal.repeatDistance = 50
+        pal.repeatDistanceUnit = Qgis.RenderUnit.Millimeters
+        # Copie gardée dans une variable (jamais pal.format().buffer() enchaîné).
+        fmt = pal.format()
+        tampon = fmt.buffer()
+        tampon.setEnabled(True)
+        tampon.setSize(0.7)
+        tampon.setColor(QColor(255, 255, 255))
+        fmt.setBuffer(tampon)
+        pal.setFormat(fmt)
+        layer.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+        layer.setLabelsEnabled(True)
+        layer.triggerRepaint()
 
     @staticmethod
     def _remove_orphan_layer(name):
@@ -1913,7 +2087,8 @@ class ReseauAssainissementPlugin(QObject):
 
         if do_plan_dxf and not do_plan_pdf:
             suivi.demarrer('plan_dxf')
-            ok = self._export_dxf_direct(out_dir=out_dir)
+            ok = self._export_dxf_direct(out_dir=out_dir,
+                                         titre=settings.get('titre'))
             if ok:
                 suivi.terminer('plan_dxf')
             else:
@@ -2638,10 +2813,14 @@ class ReseauAssainissementPlugin(QObject):
                            details="\n".join(msgs) if len(msgs) > 1 else None)
         return msgs
 
-    def _export_dxf_direct(self, out_dir=None):
+    def _export_dxf_direct(self, out_dir=None, titre=None):
         """Export DXF direct sans PrintDialog ni placement de feuilles.
         Utilise l'emprise visible du canvas et l'échelle de tracé 1/200.
-        Si out_dir est fourni et valide, écrit directement dedans sans demander.
+        Si out_dir est fourni et valide, écrit dedans, après confirmation si
+        le fichier existe déjà (sinon le choix du fichier est proposé).
+
+        Le fichier porte le titre du plan saisi dans la fenêtre d'export,
+        comme l'export PDF + DXF ; à défaut le titre du projet.
         """
         from qgis.core import QgsRectangle
         from .tools.projet_bet import project_dir
@@ -2654,7 +2833,7 @@ class ReseauAssainissementPlugin(QObject):
             self.iface.messageBar().pushInfo("CanaPlan", i18n.tr('dep_refus'))
             return
 
-        from .tools.dxf_export import run_export_dxf_with_ui
+        from .tools.dxf_export import run_export_dxf_with_ui, nom_fichier_dxf
 
         canvas = self.iface.mapCanvas()
         project = QgsProject.instance()
@@ -2662,12 +2841,19 @@ class ReseauAssainissementPlugin(QObject):
         extent = QgsRectangle(canvas.extent())
         scale_denom = 200.0
 
-        titre = project.title() or "Plan_de_reseau"
-        default_name = titre.replace(" ", "_") + ".dxf"
+        default_name = nom_fichier_dxf((titre or "").strip() or project.title())
 
+        dxf_path = None
         if out_dir and os.path.isdir(out_dir):
-            dxf_path = os.path.join(out_dir, default_name)
-        else:
+            from qgis.PyQt.QtWidgets import QMessageBox
+            cand = os.path.join(out_dir, default_name)
+            # Ne jamais écraser silencieusement un fichier existant
+            if not os.path.exists(cand) or QMessageBox.question(
+                    self.iface.mainWindow(), i18n.tr('pt_export_dxf'),
+                    i18n.tr('pt_fichier_existe', chemin=cand),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                dxf_path = cand
+        if not dxf_path:
             from qgis.PyQt.QtWidgets import QFileDialog
             start_dir = project_dir() or os.path.expanduser("~")
             dxf_path, _ = QFileDialog.getSaveFileName(

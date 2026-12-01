@@ -56,6 +56,11 @@
       "appel": "verifier",
       "args": {
         "reseau": "$reseau"
+      },
+      "attendu": {
+        "conduites_en_contre_pente": {
+          "vide": true
+        }
       }
     }
   ]

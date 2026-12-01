@@ -471,7 +471,7 @@ class ProfilGroupeDialog(QDialog):
         for c, _col in cc:
             _add_regard(c['x0'], c['nom_r0'], c['tn0'], c['fe0'], c.get('muet0'))
             mid = (c['x0'] + c['x1']) / 2.0
-            cols.append(('C', mid, c['feat']))
+            cols.append(('C', mid, (c['feat'], c['x1'] - c['x0'])))
 
         # Regards terminaux : tout x1 qui n'est le x0 d'aucune autre conduite
         x0_set = {round(c['x0'], 2) for c, _ in cc}
@@ -531,7 +531,15 @@ class ProfilGroupeDialog(QDialog):
             ax.axhline(row_idx, color=col, linewidth=lw, zorder=2)
 
         # ── Nudge anti-chevauchement pour les regards proches ────────────
-        tol = max(ref_len * 0.04, 0.5)   # 4 % de la longueur, min 0.5 m
+        # Seuil = largeur d'une valeur (« 259.444 », 7 caractères) à cette
+        # taille de police, ramenée en mètres de profil : un seuil fixe de 4 %
+        # laissait se chevaucher deux nœuds AEP à 7 m (poteau / vanne).
+        fig = ax.figure
+        larg_pouces = ax.get_position().width * fig.get_figwidth()
+        m_par_pouce = ((ref_len + 2 * x_margin) / larg_pouces) if larg_pouces else 0.0
+        larg_car = 0.65 * _FONT_CART / 72.0 * m_par_pouce   # 1 caractère
+        larg_val = 7 * larg_car
+        tol = max(larg_val * 1.1, ref_len * 0.04, 0.5)
         r_indices = [(i, t[1]) for i, t in enumerate(cols) if t[0] == 'R']
         nudge = {i: 0.0 for i, _ in r_indices}
 
@@ -544,10 +552,11 @@ class ProfilGroupeDialog(QDialog):
                 grp.append(r_indices[j])
             n = len(grp)
             if n > 1:
-                spread = tol * 0.55
-                step   = spread / (n - 1)
-                for k, (idx, _) in enumerate(grp):
-                    nudge[idx] = (k - (n - 1) / 2.0) * step
+                # Écartement d'une largeur de valeur entre colonnes voisines,
+                # centré sur le groupe.
+                centre = sum(x for _, x in grp) / n
+                for k, (idx, x) in enumerate(grp):
+                    nudge[idx] = centre + (k - (n - 1) / 2.0) * tol - x
             j += 1
 
         # ── Lignes verticales aux positions des regards ───────────────────
@@ -567,7 +576,7 @@ class ProfilGroupeDialog(QDialog):
             xd = x + nudge.get(i, 0.0)
             vals = [
                 data['nom'],
-                _fmt(xd),
+                _fmt(x),          # abscisse vraie, même si la colonne est décalée
                 _fmt(data['tn'],   '{:.3f}'),
                 _fmt(data['fe'],   '{:.3f}'),
                 _fmt(data['prof'], '{:.2f}'),
@@ -585,7 +594,7 @@ class ProfilGroupeDialog(QDialog):
         for i, (typ, x, data) in enumerate(cols):
             if typ != 'C':
                 continue
-            feat = data
+            feat, longueur_col = data
             vals = [
                 _fmt(_fval(feat['diametre']), '{:.0f}'),
                 _fmt(_fval(feat['longueur'])),
@@ -597,6 +606,11 @@ class ProfilGroupeDialog(QDialog):
                 if not val or val == '—':
                     continue
                 if (round(x, 1), row_idx) in occupied:
+                    continue
+                # Valeur plus large que son tronçon (moins la demi-largeur des
+                # valeurs de nœud de part et d'autre) : elle déborderait sur
+                # les colonnes voisines — on l'omet.
+                if len(val) * larg_car > longueur_col - larg_val:
                     continue
                 ax.text(x, n_rows - row_idx - 0.5, val,
                         ha='center', va='center',

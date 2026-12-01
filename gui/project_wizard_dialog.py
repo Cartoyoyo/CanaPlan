@@ -280,6 +280,7 @@ class _BasemapsPage(QWidget):
         terr.FRANCE: [
             ('osm', 'wz_fond_osm', True),
             ('ortho', 'wz_fond_ortho', True),
+            ('topo', 'wz_fond_topo', False),
             ('ban', 'wz_fond_ban', False),
             ('noms_voie', 'wz_fond_noms_voie', False),
             ('pci_parcelles', 'wz_fond_parcelles', False),
@@ -290,17 +291,20 @@ class _BasemapsPage(QWidget):
         terr.INTERNATIONAL: [
             ('osm', 'wz_fond_osm_int', True),
             ('ortho', 'wz_fond_esri', True),
+            ('topo', 'wz_fond_topo', False),
             ('pci_bati', 'wz_fond_bati_osm', True),
         ],
     }
     RECAP = {
         terr.FRANCE: {
             'osm': 'wz_fond_osm_court', 'ortho': 'wz_fond_ortho',
+            'topo': 'wz_fond_topo',
             'ban': 'wz_fond_ban', 'noms_voie': 'wz_fond_noms_voie_court',
             'pci_parcelles': 'wz_fond_parcelles', 'pci_bati': 'wz_fond_bati',
         },
         terr.INTERNATIONAL: {
             'osm': 'wz_fond_osm_int', 'ortho': 'wz_fond_esri',
+            'topo': 'wz_fond_topo',
             'pci_bati': 'wz_fond_bati_osm',
         },
     }

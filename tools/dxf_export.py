@@ -12,6 +12,7 @@ est appliqué après l'écriture (voir tools.dxf_postprocess).
 """
 
 import os
+import re
 from qgis.PyQt.QtCore import Qt, QFile, QIODevice
 from qgis.PyQt.QtWidgets import QApplication, QMessageBox
 from qgis.core import (
@@ -45,10 +46,23 @@ def collect_visible_vector_layers():
     return layers
 
 
+def nom_fichier_dxf(titre, defaut="Plan_de_reseau"):
+    """Nom de fichier DXF tiré du titre du plan.
+
+    Les caractères refusés par Windows (\\ / : * ? " < > |) et les autres
+    signes deviennent « _ », les espaces aussi ; lettres accentuées,
+    chiffres, tirets et points sont gardés.
+    """
+    keep = [c if (c.isalnum() or c in '-_.()') else '_'
+            for c in (titre or '').strip()]
+    nom = re.sub(r'_+', '_', ''.join(keep)).strip('_.')
+    return (nom or defaut) + ".dxf"
+
+
 def export_dxf(iface, dxf_path, extent, scale, *,
                force_2d=True, use_mtext=True,
                layer_title_as_name=False, encoding="CP1252"):
-    """Écrit un DXF 2018 en suivant à l'identique le pattern de l'export
+    """Écrit le DXF (2004 natif, porté en 2018 par `finaliser_dxf`) en suivant à l'identique le pattern de l'export
     natif QGIS (cf. src/analysis/processing/qgsalgorithmdxfexport.cpp).
 
     Points clés du pattern canonique :
@@ -184,9 +198,25 @@ def run_export_dxf_with_ui(iface, dxf_path, extent, scale, *,
 
     n_symbols = 0
     n_decorated = 0
+    erreur_courbes = None
+    try:
+        # Remplissages (bâti, parcelles, symboles) : QgsDxfExport écrit une
+        # extrusion nulle, que l'on corrige avant tout autre traitement.
+        # Même passage : chaque courbe de niveau reçoit son altitude (le DXF
+        # est aplati), utilisable dans Covadis, Mensura ou AutoCAD.
+        from .dxf_postprocess import corriger_et_coter
+        _n, _cote, erreur_courbes = corriger_et_coter(dxf_path)
+    except Exception as exc:
+        errlog.ignored(exc, "dxf_export.run_export_dxf_with_ui:extrusions")
+    if erreur_courbes is not None:
+        iface.messageBar().pushMessage(
+            i18n.tr('pt_export_dxf'),
+            i18n.tr('dxf_courbes_altitude', erreur=erreur_courbes),
+            level=Qgis.MessageLevel.Warning, duration=6,
+        )
     if with_label_decorations:
         try:
-            from .dxf_postprocess import add_point_symbols, add_label_decorations
+            from .dxf_postprocess import add_point_symbols
             # Symboles ponctuels d'abord (z-order inférieur aux étiquettes)
             n_symbols = add_point_symbols(dxf_path)
         except Exception as exc:
@@ -205,15 +235,24 @@ def run_export_dxf_with_ui(iface, dxf_path, extent, scale, *,
                 level=Qgis.MessageLevel.Warning, duration=6,
             )
         try:
-            from .dxf_postprocess import add_label_decorations
-            n_decorated = add_label_decorations(dxf_path)
+            # Fonds, contours et lignes de rappel de toutes les étiquettes,
+            # regards et tabourets compris (ancien add_label_decorations),
+            # posés là où le moteur d'étiquetage QGIS place chaque étiquette.
+            from .dxf_label_frames import decorer_etiquettes
+            n_decorated += decorer_etiquettes(
+                dxf_path, collect_visible_vector_layers(), extent, scale)
         except Exception as exc:
-            # Le DXF est déjà écrit ; on ne bloque pas l'export pour autant
             iface.messageBar().pushMessage(
                 i18n.tr('pt_export_dxf'),
                 i18n.tr('ot_dxf_etiquettes', erreur=exc),
                 level=Qgis.MessageLevel.Warning, duration=6,
             )
+    try:
+        from .dxf_postprocess import finaliser_dxf
+        finaliser_dxf(dxf_path)
+    except Exception as exc:
+        errlog.ignored(exc, "dxf_export.run_export_dxf_with_ui:finaliser",
+                       level=Qgis.MessageLevel.Warning)
     QApplication.restoreOverrideCursor()
 
     suffix = (i18n.tr('dxf_etiquettes_decorees', nb=n_decorated)

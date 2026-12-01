@@ -74,6 +74,20 @@ class _LigneLegende(QFrame):
             self.clic.emit(self.k, self.verrou)
 
 
+def actions_piece(it):
+    """Actions d'une pièce (texte, code, infobulle) : barre flottante du canevas."""
+    defs = [('−90°', 'rotm90', i18n.tr('se_pivm90')),
+            ('+90°', 'rot90', i18n.tr('se_piv90')),
+            ('+45°', 'rot45', i18n.tr('se_piv45')),
+            (i18n.tr('se_miroir'), 'flip', i18n.tr('se_miroir_tip')),
+            (i18n.tr('se_dupliquer'), 'dup', None),
+            (i18n.tr('se_montage'), 'fav', i18n.tr('se_montage_tip')),
+            (i18n.tr('se_supprimer'), 'del', None)]
+    if it.get('lo'):
+        defs.insert(6, (i18n.tr('se_etiq_auto'), 'lblauto', i18n.tr('se_etiq_auto_tip')))
+    return defs
+
+
 def _titre(txt):
     lb = QLabel(txt)
     lb.setStyleSheet('font-weight:bold;color:%s;border-bottom:1px solid #e0e5ee;padding:8px 0 3px 0' % BLEU)
@@ -83,13 +97,12 @@ def _titre(txt):
 class Panneau(QScrollArea):
     """Panneau lié à un Canevas (schéma + rafraîchissement)."""
 
-    montage = pyqtSignal()     # « ★ Montage » : enregistrer l'ensemble raccordé en favori
-
     def __init__(self, canevas, parent=None):
         super().__init__(parent)
         self.cv = canevas
         self.setWidgetResizable(True)
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(290)
+        self._ouvert = {'controle': True}     # cartes repliables : ouvertes ou non
         self.msg_point = ''
         self._sig_props = None
         self._props = None
@@ -118,11 +131,58 @@ class Panneau(QScrollArea):
             self._vider(self.zone_props)
             self.zone_props.addWidget(self._section_props())
             self._rendre_focus()
+        self._remplir_bas()
+
+    def _remplir_bas(self):
+        """Cartes Contrôle / Nomenclature / Légende (repliables)."""
+        S = self.cv.schema
         self._vider(self.zone_bas)
         G = S.graphe()
-        self.zone_bas.addWidget(self._section_controle(G))
-        self.zone_bas.addWidget(self._section_nomenclature())
-        self.zone_bas.addWidget(self._section_legende())
+        msgs, okd = S.defauts(G)
+        if msgs:
+            rc, cc = '⚠ %d' % len(msgs), '#b71c1c'
+        else:
+            rc, cc = '✔', '#2e7d32'
+        self.zone_bas.addWidget(self._carte(
+            'controle', i18n.tr('se_controle'), rc, cc, lambda: self._section_controle(G, msgs, okd)))
+        n_bom = len(M.bom(S.items))
+        self.zone_bas.addWidget(self._carte(
+            'nomenclature', i18n.tr('se_nomenclature'),
+            i18n.tr('se_lignes_n', n=n_bom) if n_bom else '', '#777777', self._section_nomenclature))
+        self.zone_bas.addWidget(self._carte(
+            'legende', i18n.tr('se_legende'), '', '#777777', self._section_legende))
+
+    def _carte(self, cle, titre, resume, couleur, construire):
+        """Carte repliable ; son contenu n'est construit que si elle est ouverte."""
+        ouvert = self._ouvert.get(cle, False)
+        fr = QFrame()
+        fr.setObjectName('carte')
+        fr.setStyleSheet('QFrame#carte{background:#ffffff;border:1px solid #d3d8e2;border-radius:6px}')
+        v = QVBoxLayout(fr)
+        v.setContentsMargins(6, 3, 6, 6 if ouvert else 3)
+        v.setSpacing(2)
+        h = QHBoxLayout()
+        tete = QToolButton()
+        tete.setText(titre)
+        tete.setArrowType(Qt.ArrowType.DownArrow if ouvert else Qt.ArrowType.RightArrow)
+        tete.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        tete.setAutoRaise(True)
+        tete.setCursor(Qt.CursorShape.PointingHandCursor)
+        tete.setStyleSheet('QToolButton{border:0;font-weight:bold;color:%s;text-align:left}' % BLEU)
+        tete.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+
+        def basculer():
+            self._ouvert[cle] = not ouvert
+            QTimer.singleShot(0, self._remplir_bas)
+        tete.clicked.connect(basculer)
+        lb = QLabel(resume)
+        lb.setStyleSheet('color:%s' % couleur)
+        h.addWidget(tete, 1)
+        h.addWidget(lb)
+        v.addLayout(h)
+        if ouvert:
+            v.addWidget(construire())
+        return fr
 
     @staticmethod
     def _vider(lay):
@@ -166,7 +226,6 @@ class Panneau(QScrollArea):
             grille.addWidget(QLabel(traduire(f['l'])), r, 0)
             grille.addWidget(self._champ(it, f), r, 1)
         v.addLayout(grille)
-        v.addLayout(self._boutons(it))
         return box
 
     def _encadre_point(self, it, q):
@@ -256,39 +315,12 @@ class Panneau(QScrollArea):
                 break
         self._focus = None
 
-    def _boutons(self, it):
-        S = self.cv.schema
-        g = QGridLayout()
-        g.setSpacing(4)
-        defs = [('+90°', 'rot90', i18n.tr('se_piv90')),
-                ('+45°', 'rot45', i18n.tr('se_piv45')),
-                ('−90°', 'rotm90', i18n.tr('se_pivm90')),
-                (i18n.tr('se_miroir'), 'flip', i18n.tr('se_miroir_tip')), (i18n.tr('se_dupliquer'), 'dup', None),
-                (i18n.tr('se_montage'), 'fav', i18n.tr('se_montage_tip')),
-                (i18n.tr('se_supprimer'), 'del', None)]
-        if it.get('lo'):
-            defs.append((i18n.tr('se_etiq_auto'), 'lblauto', i18n.tr('se_etiq_auto_tip')))
-        for i, (txt, a, tip) in enumerate(defs):
-            b = QPushButton(txt)
-            if tip:
-                b.setToolTip(tip)
-            if a == 'del':
-                b.setStyleSheet('color:#b71c1c')
-            if a == 'fav':
-                b.clicked.connect(self.montage.emit)
-            else:
-                b.clicked.connect(lambda _c=False, a=a: self._appliquer(lambda: S.action(a)))
-            g.addWidget(b, i // 3, i % 3)
-        return g
-
     # ------------------------------------------------------------ contrôle
-    def _section_controle(self, G):
+    def _section_controle(self, G, msgs, okd):
         S = self.cv.schema
-        msgs, okd = S.defauts(G)
         box = QWidget()
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(_titre(i18n.tr('se_controle')))
         if msgs:
             for k, m, _x, _y in msgs:
                 h = QHBoxLayout()
@@ -349,7 +381,6 @@ class Panneau(QScrollArea):
         box = QWidget()
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(_titre(i18n.tr('se_nomenclature')))
         if not B:
             lb = QLabel(i18n.tr('se_aucune_piece'))
             lb.setStyleSheet('color:#777')
@@ -382,7 +413,6 @@ class Panneau(QScrollArea):
         box = QWidget()
         v = QVBoxLayout(box)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(_titre(i18n.tr('se_legende')))
         for k, verrou, txt in _legende():
             v.addWidget(_LigneLegende(k, verrou, txt))
         return box

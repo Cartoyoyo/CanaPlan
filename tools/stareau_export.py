@@ -395,7 +395,10 @@ def _declarer_tables_aep():
 def _common_values(params, reseau):
     """Valeurs de champ_commun issues du dialogue, pour un reseau donne."""
     now = QDateTime.currentDateTime()
-    type_reseau = params.get("type_reseau_eu" if reseau == "EU" else "type_reseau_ep")
+    # Défauts du dialogue (assaeu / assaep) : par l'API, sans ces clés, le
+    # champ sortait NULL sur toutes les canalisations.
+    type_reseau = (params.get("type_reseau_eu" if reseau == "EU" else "type_reseau_ep")
+                   or ("assaeu" if reseau == "EU" else "assaep"))
     return {
         "type_reseau":      type_reseau,
         "fictif":           False,

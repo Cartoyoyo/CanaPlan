@@ -483,7 +483,12 @@ class CoupeTransversaleDialog(QDialog):
         self.figure.clear()
 
         # ── Profil de coupe (moitié droite) ──────────────────────────────
-        ax = self.figure.add_axes([0.52, 0.16, 0.45, 0.66])
+        # Coupe type (aucun trait de coupe) : pas de plan de situation à
+        # montrer, la coupe se centre sur la page au lieu de laisser une
+        # moitié vide marquée « Trait de coupe non disponible ».
+        sans_situation = not self._cut_line_pts
+        ax = self.figure.add_axes([0.25, 0.16, 0.50, 0.66] if sans_situation
+                                  else [0.52, 0.16, 0.45, 0.66])
         ax.set_aspect('equal')
         ax.set_xlabel(i18n.tr('ct_axe_largeur'), fontsize=7)
         ax.set_ylabel(i18n.tr('ct_axe_altitude'), fontsize=7)
@@ -550,7 +555,16 @@ class CoupeTransversaleDialog(QDialog):
         ax.set_ylim(y_min, y_max)
 
         # ── Cartouche (bas de page, pleine largeur) ───────────────────────
-        project_name = QgsProject.instance().title() or "—"
+        # Un projet CanaPlan est un .bet : le titre QGIS est presque toujours
+        # vide, le nom du .bet ouvert le remplace.
+        project_name = QgsProject.instance().title()
+        if not project_name:
+            try:
+                from ..tools.projet_bet import current_bet_name
+                project_name = current_bet_name()
+            except Exception as _err:
+                errlog.ignored(_err, "coupe_transversale_dialog._refresh:projet")
+        project_name = project_name or "—"
         date_str     = datetime.date.today().strftime("%d/%m/%Y")
         ax_cart = self.figure.add_axes([0.02, 0.01, 0.96, 0.04])
         ax_cart.set_axis_off()
@@ -574,8 +588,9 @@ class CoupeTransversaleDialog(QDialog):
 
         # ── Cadres centrés entre cartouche (top=0.05) et titre (y=0.965) ──
         # centre = (0.05 + 0.93) / 2 = 0.49 ; hauteur 0.66 → bottom = 0.49 - 0.33 = 0.16
-        ax_sit = self.figure.add_axes([0.02, 0.16, 0.46, 0.66])
-        self._render_situation_plan(ax_sit)
+        if not sans_situation:
+            ax_sit = self.figure.add_axes([0.02, 0.16, 0.46, 0.66])
+            self._render_situation_plan(ax_sit)
 
         self.canvas.draw()
 

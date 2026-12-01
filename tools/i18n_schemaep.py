@@ -348,51 +348,51 @@ TR_SCHEMAEP = {
     },
     'se_mode_emploi': {
         'fr': '<ol style="margin-left:-20px;color:#666">'
-              '<li>Cliquez une pièce de la palette (par ex. « Réseau existant » ou « Tuyau ») pour la poser.</li>'
+              '<li>Ouvrez la palette (rail à gauche ou Ctrl+K) et cliquez une pièce (par ex. « Réseau existant » ou « Tuyau ») pour la poser.</li>'
               '<li>Cliquez un <b>point orange</b> (extrémité libre) puis une pièce : elle se raccorde avec le même '
               'diamètre et matériau. Le point suivant est sélectionné automatiquement pour enchaîner.</li>'
               '<li>Pour raccorder deux pièces déjà posées, glissez-en une : son extrémité libre s’accroche au point '
               'libre le plus proche (Alt : pièce seule).</li>'
               '<li>Cliquez une pièce pour modifier ses caractéristiques. « ★ Montage » enregistre l’ensemble raccordé '
-              'dans les Favoris, « ★ Schéma en favori » (en haut) tout le schéma ; ☆ dans la palette ajoute une pièce '
+              'dans les Favoris, « ★ Schéma en favori » (menu Menu) tout le schéma ; ☆ dans la palette ajoute une pièce '
               'aux Favoris.</li>'
               '<li>Glissez une étiquette pour la déplacer ; double-clic dessus : retour au placement automatique.</li>'
               '<li>Ctrl+Z annule.</li></ol>',
         'en': '<ol style="margin-left:-20px;color:#666">'
-              '<li>Click a fitting in the palette (e.g. “Existing network” or “Pipe”) to place it.</li>'
+              '<li>Open the palette (left rail or Ctrl+K) and click a fitting (e.g. “Existing network” or “Pipe”) to place it.</li>'
               '<li>Click an <b>orange point</b> (free end), then a fitting: it connects with the same '
               'diameter and material. The next point is selected automatically so you can carry on.</li>'
               '<li>To connect two fittings already placed, drag one: its free end snaps to the nearest '
               'free point (Alt: fitting only).</li>'
               '<li>Click a fitting to edit its properties. “★ Assembly” saves the connected group to '
-              'Favourites, “★ Diagram to favourites” (top) the whole diagram; ☆ in the palette adds a '
+              'Favourites, “★ Diagram to favourites” (Menu) the whole diagram; ☆ in the palette adds a '
               'fitting to Favourites.</li>'
               '<li>Drag a label to move it; double-click it to return to automatic placement.</li>'
               '<li>Ctrl+Z undoes.</li></ol>',
         'es': '<ol style="margin-left:-20px;color:#666">'
-              '<li>Haga clic en una pieza de la paleta (p. ej. «Red existente» o «Tubo») para colocarla.</li>'
+              '<li>Abra la paleta (barra izquierda o Ctrl+K) y haga clic en una pieza (p. ej. «Red existente» o «Tubo») para colocarla.</li>'
               '<li>Haga clic en un <b>punto naranja</b> (extremo libre) y luego en una pieza: se conecta con el '
               'mismo diámetro y material. El punto siguiente se selecciona automáticamente para continuar.</li>'
               '<li>Para conectar dos piezas ya colocadas, arrastre una: su extremo libre se engancha al punto '
               'libre más cercano (Alt: solo la pieza).</li>'
               '<li>Haga clic en una pieza para modificar sus características. «★ Montaje» guarda el conjunto '
-              'conectado en Favoritos, «★ Esquema a favoritos» (arriba) todo el esquema; ☆ en la paleta añade '
+              'conectado en Favoritos, «★ Esquema a favoritos» (menú Menú) todo el esquema; ☆ en la paleta añade '
               'una pieza a Favoritos.</li>'
               '<li>Arrastre una etiqueta para moverla; doble clic en ella: vuelta a la colocación automática.</li>'
               '<li>Ctrl+Z deshace.</li></ol>',
         'pt': '<ol style="margin-left:-20px;color:#666">'
-              '<li>Clique numa peça da paleta (por ex. «Rede existente» ou «Tubo») para a colocar.</li>'
+              '<li>Abra a paleta (barra da esquerda ou Ctrl+K) e clique numa peça (por ex. «Rede existente» ou «Tubo») para a colocar.</li>'
               '<li>Clique num <b>ponto laranja</b> (extremidade livre) e depois numa peça: liga-se com o mesmo '
               'diâmetro e material. O ponto seguinte é selecionado automaticamente para continuar.</li>'
               '<li>Para ligar duas peças já colocadas, arraste uma: a sua extremidade livre prende-se ao ponto '
               'livre mais próximo (Alt: só a peça).</li>'
               '<li>Clique numa peça para alterar as suas características. «★ Montagem» guarda o conjunto ligado '
-              'nos Favoritos, «★ Esquema nos favoritos» (em cima) todo o esquema; ☆ na paleta adiciona uma peça '
+              'nos Favoritos, «★ Esquema nos favoritos» (menu Menu) todo o esquema; ☆ na paleta adiciona uma peça '
               'aos Favoritos.</li>'
               '<li>Arraste uma etiqueta para a mover; duplo clique nela: volta ao posicionamento automático.</li>'
               '<li>Ctrl+Z anula.</li></ol>',
         'de': '<ol style="margin-left:-20px;color:#666">'
-              '<li>Klicken Sie ein Formstück in der Palette an (z. B. „Bestehendes Netz“ oder „Rohr“), um es '
+              '<li>Öffnen Sie die Palette (linke Leiste oder Strg+K) und klicken Sie ein Formstück an (z. B. „Bestehendes Netz“ oder „Rohr“), um es '
               'zu setzen.</li>'
               '<li>Klicken Sie einen <b>orangen Punkt</b> (freies Ende) und dann ein Formstück an: es wird mit '
               'gleichem Durchmesser und Werkstoff angeschlossen. Der nächste Punkt wird automatisch gewählt, '
@@ -400,7 +400,7 @@ TR_SCHEMAEP = {
               '<li>Um zwei bereits gesetzte Formstücke zu verbinden, ziehen Sie eines: sein freies Ende rastet am '
               'nächsten freien Punkt ein (Alt: nur das Formstück).</li>'
               '<li>Klicken Sie ein Formstück an, um seine Eigenschaften zu ändern. „★ Baugruppe“ speichert die '
-              'verbundene Gruppe in den Favoriten, „★ Schema als Favorit“ (oben) das ganze Schema; ☆ in der '
+              'verbundene Gruppe in den Favoriten, „★ Schema als Favorit“ (Menü) das ganze Schema; ☆ in der '
               'Palette fügt ein Formstück den Favoriten hinzu.</li>'
               '<li>Ziehen Sie eine Beschriftung, um sie zu verschieben; Doppelklick darauf: zurück zur '
               'automatischen Platzierung.</li>'
@@ -837,5 +837,68 @@ TR_SCHEMAEP = {
     },
     'se_n_noeud_n': {
         'fr': "{n} nœuds", 'en': "{n} nodes", 'es': "{n} nodos", 'pt': "{n} nós", 'de': "{n} Knoten",
+    },
+    'se_ajouter_piece': {
+        'fr': "Ajouter une pièce…", 'en': "Add a fitting…", 'es': "Añadir una pieza…", 'pt': "Adicionar uma peça…", 'de': "Formstück hinzufügen…",
+    },
+    'se_ajouter_piece_tip': {
+        'fr': "Ouvrir la palette de pièces (Ctrl+K)", 'en': "Open the fittings palette (Ctrl+K)", 'es': "Abrir la paleta de piezas (Ctrl+K)", 'pt': "Abrir a paleta de peças (Ctrl+K)", 'de': "Formstück-Palette öffnen (Strg+K)",
+    },
+    'se_menu': {
+        'fr': "Menu", 'en': "Menu", 'es': "Menú", 'pt': "Menu", 'de': "Menü",
+    },
+    'se_panneau': {
+        'fr': "Panneau", 'en': "Panel", 'es': "Panel", 'pt': "Painel", 'de': "Bereich",
+    },
+    'se_panneau_tip': {
+        'fr': "Afficher / masquer le panneau de droite", 'en': "Show / hide the right-hand panel", 'es': "Mostrar / ocultar el panel derecho", 'pt': "Mostrar / ocultar o painel da direita", 'de': "Rechten Bereich ein-/ausblenden",
+    },
+    'se_pivoter_schema': {
+        'fr': "Pivoter le schéma", 'en': "Rotate the diagram", 'es': "Girar el esquema", 'pt': "Rodar o esquema", 'de': "Schema drehen",
+    },
+    'se_enr_fichier': {
+        'fr': "Enregistrer dans un fichier…", 'en': "Save to a file…", 'es': "Guardar en un archivo…", 'pt': "Guardar num ficheiro…", 'de': "In Datei speichern…",
+    },
+    'se_zoom_moins': {
+        'fr': "Zoom arrière", 'en': "Zoom out", 'es': "Alejar", 'pt': "Reduzir", 'de': "Verkleinern",
+    },
+    'se_zoom_plus': {
+        'fr': "Zoom avant", 'en': "Zoom in", 'es': "Acercar", 'pt': "Ampliar", 'de': "Vergrößern",
+    },
+    'se_zoom_ajuster': {
+        'fr': "Cadrer tout le schéma", 'en': "Fit the whole diagram", 'es': "Encuadrar todo el esquema", 'pt': "Enquadrar todo o esquema", 'de': "Ganzes Schema einpassen",
+    },
+    'se_lignes_n': {
+        'fr': "{n} lignes", 'en': "{n} lines", 'es': "{n} líneas", 'pt': "{n} linhas", 'de': "{n} Zeilen",
+    },
+    'se_court_fav': {
+        'fr': "★ Favoris", 'en': "★ Favourites", 'es': "★ Favoritos", 'pt': "★ Favoritos", 'de': "★ Favoriten",
+    },
+    'se_court_canal': {
+        'fr': "Tuyaux", 'en': "Pipes", 'es': "Tubos", 'pt': "Tubos", 'de': "Rohre",
+    },
+    'se_court_raccords': {
+        'fr': "Raccords", 'en': "Fittings", 'es': "Piezas", 'pt': "Peças", 'de': "Formstücke",
+    },
+    'se_court_pe': {
+        'fr': "PE / filetés", 'en': "PE / threaded", 'es': "PE / rosca", 'pt': "PE / roscas", 'de': "PE / Gewinde",
+    },
+    'se_court_robinet': {
+        'fr': "Robinets", 'en': "Valves", 'es': "Válvulas", 'pt': "Válvulas", 'de': "Armaturen",
+    },
+    'se_court_regul': {
+        'fr': "Régulation", 'en': "Control", 'es': "Regulación", 'pt': "Regulação", 'de': "Regelung",
+    },
+    'se_court_branch': {
+        'fr': "Branchement", 'en': "Service conn.", 'es': "Acometida", 'pt': "Ramal", 'de': "Anschluss",
+    },
+    'se_court_incendie': {
+        'fr': "Incendie", 'en': "Fire", 'es': "Incendio", 'pt': "Incêndio", 'de': "Brandschutz",
+    },
+    'se_court_ouvrages': {
+        'fr': "Ouvrages", 'en': "Structures", 'es': "Obras", 'pt': "Obras", 'de': "Bauwerke",
+    },
+    'se_court_notes': {
+        'fr': "Notes", 'en': "Notes", 'es': "Notas", 'pt': "Notas", 'de': "Notizen",
     },
 }

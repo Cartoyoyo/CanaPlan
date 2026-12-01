@@ -751,10 +751,11 @@ class StarEauExportDialog(QDialog):
                 self.de_pose.setDate(date)
 
         value = settings.value(_SETTINGS_PREFIX + "an_service")
-        try:
-            self.sp_service.setValue(int(value))
-        except (TypeError, ValueError) as _err:
-            errlog.ignored(_err, "stareau_export_dialog._restore:689")
+        if value not in (None, ""):      # jamais saisi : le défaut reste
+            try:
+                self.sp_service.setValue(int(value))
+            except (TypeError, ValueError) as _err:
+                errlog.ignored(_err, "stareau_export_dialog._restore:689")
 
         sensible = settings.value(_SETTINGS_PREFIX + "sensible")
         self.chk_sensible.setChecked(str(sensible).lower() in ("true", "1"))

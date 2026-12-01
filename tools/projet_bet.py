@@ -37,6 +37,58 @@ class _ProgressMuette:
         pass
 
 
+def gpkg_de_session():
+    """GeoPackage de session du projet ouvert (data.gpkg extrait du .bet), ou
+    None si aucune couche CanaPlan n'y est encore adossée (projet jamais
+    enregistré)."""
+    from .layer_keys import get_layer_id
+    from . import reseaux as R
+    project = QgsProject.instance()
+    for reseau in R.RESEAUX:
+        for role in ('conduite', 'regard', 'branchement', 'tabouret'):
+            lid = get_layer_id(role, reseau)
+            lyr = project.mapLayer(lid) if lid else None
+            if lyr is not None and lyr.providerType() == 'ogr':
+                chemin = lyr.source().split('|')[0]
+                if chemin.lower().endswith('.gpkg') and os.path.exists(chemin):
+                    return chemin
+    return None
+
+
+def rattacher_au_gpkg(couches):
+    """Écrit les couches mémoire de `couches` dans le GeoPackage de session et
+    les y rebranche (même identifiant, même style, mêmes étiquettes).
+
+    Les couches métier naissent en mémoire ; EU et EP passent sur disque à la
+    création du projet, qui enregistre aussitôt. L'AEP, créée au premier
+    usage, restait en mémoire jusqu'au prochain enregistrement : un plantage
+    de QGIS entre-temps la perdait. Le .bet n'est pas réécrit ici.
+    Rend le nombre de couches rattachées.
+    """
+    gpkg = gpkg_de_session()
+    if not gpkg:
+        return 0
+    ctx = QgsProject.instance().transformContext()
+    n = 0
+    for layer in couches.values():
+        if layer is None or layer.providerType() != 'memory':
+            continue
+        name = layer.name()
+        opts = QgsVectorFileWriter.SaveVectorOptions()
+        opts.driverName = 'GPKG'
+        opts.layerName = name
+        opts.actionOnExistingFile =             QgsVectorFileWriter.ActionOnExistingFile.CreateOrOverwriteLayer
+        err, msg, _, _ = QgsVectorFileWriter.writeAsVectorFormatV3(
+            layer, gpkg, ctx, opts)
+        if err != QgsVectorFileWriter.WriterError.NoError:
+            errlog.ignored(RuntimeError(msg), "projet_bet.rattacher_au_gpkg",
+                           level=Qgis.MessageLevel.Warning)
+            continue
+        layer.setDataSource("%s|layername=%s" % (gpkg, name), name, "ogr")
+        n += 1
+    return n
+
+
 def _copy_to_memory(layer):
     """Copie une couche vectorielle dans un provider mémoire (libère tout verrou fichier)."""
     mem = QgsMemoryProviderUtils.createMemoryLayer(

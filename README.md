@@ -13,7 +13,7 @@
 **Plugin QGIS de dessin topologique de réseaux d'assainissement et d'eau potable — EU / EP / AEP, du tracé terrain à la livraison StaR-Eau**
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.40%2B%20%7C%204.x-green?logo=qgis&logoColor=white)](https://qgis.org)
-[![Version](https://img.shields.io/badge/version-2.5-blue)](#-changelog)
+[![Version](https://img.shields.io/badge/version-2.6-blue)](#-changelog)
 [![Qt](https://img.shields.io/badge/Qt-5%20%7C%206-brightgreen?logo=qt&logoColor=white)](https://qgis.org)
 [![StaR-Eau](https://img.shields.io/badge/StaR--Eau-V2024%20CNIG%2FASTEE-orange)](#-export-star-eau-cnig--astee-v2024)
 [![Langues](https://img.shields.io/badge/langues-FR%20%7C%20EN%20%7C%20ES%20%7C%20PT%20%7C%20DE-purple)](#-langues--languages)
@@ -288,7 +288,7 @@ etiquettes*, et suit le projet `.bet`.
 | **Enregistrer sous** | Une seule boite de dialogue : choisir ou enregistrer le fichier `.bet`. |
 | **Transfert CanaTopo** | Envoie le projet a une tablette et recoit le releve au retour. Menu *Sorties & Impression*. Voir [la section dediee](#-transfert-canatopo). |
 | **Charger un projet** | Charge un fichier `.bet` (v2 ZIP ou v1 JSON legacy) et restaure les couches, etiquettes et visibilite. |
-| **Importer DXF / DWG** | Convertit un fichier DXF/DWG en couches vectorielles (points, polylignes, polygones). |
+| **Importer DXF** | Convertit un fichier DXF en couches vectorielles (points, polylignes, polygones) dans un GeoPackage. Tableau d'une ligne par calque et type d'objet (lignes, polylignes, textes, blocs, hachures…), avec couleur et nombre d'objets, tri par colonne et filtre : seuls les objets coches sont importes. Apercu du plan (molette, glisser, double-clic), systeme de coordonnees detecte, glisser-deposer du fichier. Un GeoPackage deja present n'est pas complete : le nouveau prend le suffixe `_2`. |
 | **Importer Star-DT (GML)** | Lit un ou plusieurs fichiers GML Star-DT / StaR-Elec (standard DT-DICT, reseaux enterres) et cree les couches points / polylignes / polygones correspondantes, filtrees par type d'objet. Selection multiple et glisser-deposer. Voir la section dediee ci-dessous. Sans rapport avec StaR-Eau : Star-DT decrit les reseaux pour les declarations de travaux, StaR-Eau decrit le patrimoine eau / assainissement. |
 | **Imprimer / Exporter PDF / DXF** | Fenetre unique : sorties a produire et reglages du plan au meme endroit. **Cadrage automatique** (par defaut) : on choisit le format et l'echelle, le plugin calcule le decoupage couvrant tout le reseau avec le moins de planches possible, la plus grande longueur du reseau alignee sur la plus grande dimension de la feuille, planches numerotees dans l'ordre du terrain et cartouche du meme cote d'une planche a l'autre. **Pose manuelle** toujours disponible (clic + rotation). Genere un PDF multi-pages avec cartouche, barre d'echelle et plan d'ensemble (case cochee par defaut) ou chaque planche apparait avec sa teinte et son numero. Resolution PDF parametrable (96 / 150 / 200 / 300 dpi ou personnalisee) avec suggestion automatique selon le format (A4 → 300 dpi, A2/A3 → 200 dpi, A0/A1 → 150 dpi). Export DXF 2018 fidele en parallele : symbologie, etiquettes (MTEXT + decoration ezdxf : fond + cadre + callout), symboles ponctuels, pattern de tirets EU/EP. Encodage CP1252 (compatibilite AutoCAD). |
 | **Export combine** | Dialogue unique pour generer en une passe : plan PDF, plan DXF, profils EU, profils EP, profil groupe (avec choix du reseau de reference EU ou EP). Tous les exports vont dans un dossier choisi, noms de fichiers automatiques (1er regard / dernier regard). |
@@ -624,7 +624,8 @@ le DXF ne s'ouvre plus tout seul.
 | **PCI Vecteur Bati** | Charge les batiments (BD TOPO) sur l'emprise courante. |
 | **Ortho IGN (BD ORTHO nationale)** | Ajoute le flux d'orthophotographie BD ORTHO de l'IGN, disponible sur toute la France (remplace l'ancien fond regional CRAIG limite a un millesime). |
 | **OSM Desature** | Ajoute un fond OpenStreetMap desature. |
-| **OpenTopoMap** | Ajoute le fond topographique OpenTopoMap (CC-BY-SA). |
+| **OpenTopoMap** | Ajoute le fond topographique OpenTopoMap (CC-BY-SA). Aussi propose en option dans l'assistant de projet. |
+| **Courbes de niveau** | Calcule les courbes de niveau de la carte affichee depuis le MNT IGN (LiDAR HD 0,5 m, repli RGE ALTI 1 m) : equidistance automatique (0,5 / 1 / 2 / 5 m selon le relief) ou choisie de 0,1 a 5 m, une courbe maitresse cotee sur cinq. Les altitudes passent dans l'export DXF. Jusqu'a 5 km de cote. |
 | **OpenStreetMap (monde)** | Fond OpenStreetMap standard, disponible partout. |
 | **Photo aerienne Esri (monde)** | Esri World Imagery, affichee a l'echelle du chantier. |
 | **Bati OpenStreetMap (monde)** | Batiments OSM (Overpass) sur l'emprise de la carte, ecrits dans le systeme du projet : c'est le bati des branchements automatiques hors de France. |
@@ -1624,6 +1625,7 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 - **Magic Box**: automatic service connections on the pipes you click — one per parcel, per building or per street number, on both sides or one — previewed before drawing.
 - **SchemAEP**: a fittings diagram for each water node (tees, valves, flanges, sockets, hydrants…), started from the pipes that reach the node and the fitting of its type, with joint checks and bill of materials; saved on the node in the `.bet`, exported as PDF pages (6 diagrams per A4 sheet) and SVG files. See [📐 SchemAEP](#-schemaep--schémas-de-nœuds-aep).
 - **Data-entry table, SLOPE chain**: water meters can start or end a chain (through their service connection).
+- **New in 2.6**: redesigned DXF import (one row per layer and entity type, preview, import only what is ticked), contour lines from the IGN DEM with elevations in the DXF, DXF labels with frames and leader lines, Magic Box keeping networks 1 m apart and EU/EP in one trench, new SchemAEP layout.
 - **New in 2.4**: redesigned PDF title block (scale bar, north arrow, networks, CRS and heights, revision, location mini-map), basemap fallback when a tile server stalls (print without it or retry in 2 minutes), timed export progress window, labels that avoid pipes, customisable coloured side panel.
 
 ### 📋 Requirements
@@ -1905,6 +1907,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
+| **2.6** | **Import DXF** repense (tableau calque + type d'objet, apercu, import de la seule selection) — **Courbes de niveau** depuis le MNT IGN, altitude dans le DXF — **export DXF** : etiquettes encadrees et lignes de rappel, hachures corrigees, unites en metres — **Magic Box** : reseaux ecartes de 1 m, EU et EP dans la meme tranchee — **SchemAEP** : nouvelle interface — correctifs : sens des conduites a la renumerotation, cubature et profondeur AEP au piquage, contre-pentes signalees |
 | **2.5** | **Transfert CanaTopo** par QR code (trois etapes, chiffre, reseau local) — fond **OpenTopoMap** — **Enregistrer sous** en une seule fenetre — couches de releve rechargees a la place des anciennes et au-dessus des fonds raster |
 | **2.4** | **Cartouche** repensé (barre d'échelle, nord, réseaux, références, indice, mini-plan de situation) — **fonds indisponibles** : nouvel essai puis choix sans fond / réessayer dans 2 min — **fenêtre de suivi de l'export** chronométrée — cadrage automatique sans planche tête en bas, planches réparties et moins nombreuses — **onglet Interface** (panneau coloré, ordre des entrées) — étiquettes qui évitent les conduites — Magic Box : portée réglable — fenêtre d'export compacte, cubature par réseau — correctifs : robinets AEP du mauvais côté sur les planches tournées, outil actif et tableau de saisie cassés après enregistrement ou chargement du `.bet`, choix du dossier masqué dans l'assistant en mode International, branchements AEP sans repère sur le profil en long |
 | **2.3** | **SchemAEP** : schéma de pièces de chaque nœud AEP, pré-rempli depuis les conduites et le type du nœud, contrôle des assemblages et nomenclature, rangé dans le `.bet` (table `schema_aep`), copier / coller entre nœuds, bouton dans Renseigner, pages PDF « 6 schémas par A4 » et SVG à l'export, nomenclature du chantier — **Tableau de saisie** : compteurs AEP en départ ou arrivée de la chaîne PENTE — SchemAEP en 5 langues — cadrage automatique : moins de planches à grande échelle — correctifs : branchements AEP absents des profils en long après la coupe de leur conduite, symboles AEP masqués dans le DXF, options d'étiquettes ignorées au PDF |
@@ -1927,6 +1930,44 @@ CanaPlan/
 
 <details>
 <summary>Détail complet des versions</summary>
+
+### 2.6
+
+- **Import DXF** : nouvelle fenetre en deux colonnes. Une ligne par calque et
+  type d'objet (couleur, nombre d'objets), tri a deux niveaux par clic
+  d'en-tete, filtre, Tous / Aucun / Inverser ; seuls les objets coches sont
+  importes, blocs compris. Apercu du plan (les objets egares a plus de 50 km
+  sont ecartes du cadrage), systeme de coordonnees detecte, options avancees
+  et journal repliables, glisser-deposer. Un GeoPackage deja present n'est
+  plus complete : le nouveau prend le suffixe `_2`. La fenetre ne traite plus
+  que le DXF.
+- **Courbes de niveau** (Fond de plan > France) : MNT IGN LiDAR HD 0,5 m,
+  repli RGE ALTI 1 m ; equidistance automatique ou de 0,1 a 5 m, maitresse
+  cotee toutes les cinq courbes ; altitude des polylignes dans le DXF.
+  API : `courbes_niveau(equidistance=None)`.
+- **Export DXF** : etiquettes avec leur cadre, leur fond et leurs lignes de
+  rappel comme a l'ecran (toutes les couches, regards et compteurs AEP
+  compris) ; hachures du bati et des parcelles relisibles ; fichier AC1032
+  avec unites en metres ; nom du fichier tire du titre du plan, confirmation
+  avant ecrasement ; etiquettes de parcelles placees plus vite.
+- **Magic Box** : les branchements d'un reseau se tiennent a 1 m de ceux des
+  autres reseaux ; EU et EP partagent la meme tranchee ; alerte quand les
+  fonds (parcelles, bati) ne couvrent pas les troncons cliques ; longueur
+  minimale de branchement 0,10 m.
+- **SchemAEP** : interface « canevas d'abord » — familles de pieces en rail,
+  palette posee sur le dessin (Ctrl+K pour chercher), barre d'actions au-dessus
+  de la piece selectionnee, panneau droit en cartes repliables.
+- **Assistant de projet** : fond OpenTopoMap en option.
+- **Correctifs** : sens des conduites recale a la renumerotation ; cubature
+  calculee au piquage ; profondeur AEP au piquage tiree du robinet de
+  branchement ; contre-pentes signalees par `coter_mnt` ; terrain naturel des
+  appareils AEP ; diametres saisis en texte dans les recettes ; etiquettes
+  masquees conservees au changement de taille ; reseau AEP rattache au
+  GeoPackage de la session ; profil groupe sans chevauchement ; coupe type
+  centree.
+- **API** : `importer_dxf` accepte un dossier de sortie et leve une erreur si
+  rien n'est ecrit ; `exporter` / `exporter_async` listent aussi les ZIP et
+  les fichiers reecrits.
 
 ### 2.5
 

@@ -2262,7 +2262,11 @@ def _executer_export(dossier, pdf_complet, fonds_wms, reglages):
                     noeud.setItemVisibilityChecked(False)
                     caches.append(noeud)
 
-    avant = set(glob.glob(os.path.join(dossier, "*.pdf")))
+    def _instantane():
+        return {p: os.stat(p).st_mtime_ns for ext in ("*.pdf", "*.zip")
+                for p in glob.glob(os.path.join(dossier, ext))}
+
+    avant = _instantane()
     t0 = time.perf_counter()
     try:
         with sans_fenetre() as sf:
@@ -2274,7 +2278,9 @@ def _executer_export(dossier, pdf_complet, fonds_wms, reglages):
         for noeud in caches:
             noeud.setItemVisibilityChecked(True)
 
-    nouveaux = sorted(set(glob.glob(os.path.join(dossier, "*.pdf"))) - avant)
+    # PDF (mode complet) ou ZIP (sinon), nouveaux ou réécrits sous le même nom.
+    apres = _instantane()
+    nouveaux = sorted(p for p, m in apres.items() if avant.get(p) != m)
     return {"fichiers": nouveaux, "secondes": round(time.perf_counter() - t0, 1),
             "reglages": settings, "fonds_wms": fonds_wms,
             "messages": sf.messages}
@@ -2949,12 +2955,19 @@ def importer_star_dt(fichiers, dossier_sortie, types=None):
 def importer_dxf(fichier, sortie=None, **options):
     """Convertit un DXF/DWG en GeoPackage via le fournisseur intégré.
 
+    `sortie` : chemin d'un fichier .gpkg, ou d'un dossier (créé au besoin) où le
+    GeoPackage prend le nom du DXF. Une erreur est levée si rien n'est écrit.
+
     Les étiquettes ne sont récupérées que depuis un DXF 2018. Nécessite ezdxf.
     """
     import processing
     from .dxf_convert.alg_cad_to_gis_convert import AlgCadToGisConvert
     fichier = os.path.expanduser(fichier)
     sortie = os.path.expanduser(sortie or os.path.splitext(fichier)[0] + ".gpkg")
+    if not sortie.lower().endswith(".gpkg"):
+        # Un dossier : le moteur y écrirait « bundle.gpkg » sans le créer, donc rien.
+        sortie = os.path.join(sortie, os.path.splitext(os.path.basename(fichier))[0] + ".gpkg")
+    os.makedirs(os.path.dirname(os.path.abspath(sortie)), exist_ok=True)
     # L'algorithme est joue directement : son fournisseur n'est pas inscrit au
     # registre Processing (seul `canaplan` l'est), et l'ancien appel par nom
     # « cad_to_gis:convert » echouait toujours. Le systeme source vaut celui
@@ -2964,6 +2977,10 @@ def importer_dxf(fichier, sortie=None, **options):
     params.update(options)
     with sans_fenetre() as sf:
         res = processing.run(AlgCadToGisConvert(), params)
+    if "<li>" not in (res.get("SUMMARY") or ""):
+        raise RuntimeError("Import DXF : aucune couche écrite dans %s (DXF vide, "
+                           "calques filtrés ou GeoPackage verrouillé) — détail "
+                           "dans le journal « Traitement »." % sortie)
     return {"sortie": res.get("OUT_GPKG") or sortie,
             "resume": res.get("SUMMARY"), "messages": sf.messages}
 

@@ -1548,6 +1548,11 @@ def write_outputs(
         except Exception as ex:
             say(f"[write:error] GeoPandas/Fiona required for GPKG: {ex}")
             return written
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(gpkg)), exist_ok=True)
+        except Exception as ex:
+            say(f"[write:error] cannot create folder for {gpkg}: {ex}")
+            return written
         if overwrite and os.path.exists(gpkg):
             try: os.remove(gpkg)
             except Exception as _err:

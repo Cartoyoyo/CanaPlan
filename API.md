@@ -447,7 +447,7 @@ Retour = état obtenu, pas arguments reçus. Rôle inconnu → lève.
 | `profil_groupe(reference="EU", format="A3", dossier=None)` | Profil EU + EP (+ AEP si le projet en a un ; `reference="AEP"` possible). |
 | `reglages_plan(echelle=200, format="A4", orientation="portrait", dpi=150, cadrage="auto", titre=None, plan_ensemble=True)` | Réglages pour `PrintTool`. |
 | `exporter(dossier=None, pdf_complet=True, fonds_wms=True, **reglages)` | Export synchrone. |
-| `exporter_async(...)` | Rend un ticket, main rendue en 0,000 s. |
+| `exporter_async(...)` | Rend un ticket, main rendue en 0,000 s. `fichiers` du résultat liste les PDF et ZIP écrits (nouveaux ou réécrits). |
 | `tache(ticket)` | État : `en cours`, `fini`, `erreur`, `inconnu`. |
 | `exporter_dxf(dossier=None, emprise=None)` | DXF 2018 (AC1032, `$INSUNITS` = mètres) de l'emprise visible. Fichier déjà présent : écrasé (la question d'écrasement, répondue oui, est dans `messages`) ; `fichiers` liste les DXF écrits, réécrits compris. |
 | `controle_stareau(type_fichier="ASS")` | Conformité CNIG/ASTEE. `"ASS"` = assainissement EU/EP, `"EAU"` = réseau AEP. |
@@ -467,7 +467,7 @@ dans sa clé `sondage`.
 
 | Fonction | Rôle |
 |---|---|
-| `importer_dxf(fichier, sortie=None, **options)` | DXF/DWG → GeoPackage (`sortie`), système source = celui du projet. Options : paramètres de l'algorithme (`LAYERS`, `SRC_EPSG`, `MODE`…). `LOAD` vaut vrai par défaut (une couche par calque DAO ajoutée au projet) ; `OVERWRITE` faux : un GeoPackage existant n'est pas écrasé sans `OVERWRITE=True`. |
+| `importer_dxf(fichier, sortie=None, **options)` | DXF/DWG → GeoPackage (`sortie` : fichier `.gpkg`, ou dossier où il prend le nom du DXF ; erreur si rien n'est écrit), système source = celui du projet. Options : paramètres de l'algorithme (`LAYERS`, `SRC_EPSG`, `MODE`…). `LOAD` vaut vrai par défaut (une couche par calque DAO ajoutée au projet) ; `OVERWRITE` faux : un GeoPackage existant n'est pas écrasé sans `OVERWRITE=True`. |
 | `importer_star_dt(fichiers, dossier_sortie, types=None)` | Star-DT → couches SIG. |
 
 Étiquettes récupérées depuis un DXF 2018 seulement ; perdues en 2013.

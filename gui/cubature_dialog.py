@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import csv
+import math
 import os
 
 from qgis.PyQt.QtWidgets import (
@@ -15,6 +16,17 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor
 from ..tools import errlog
 from ..tools.reseaux import RESEAUX as _RESEAUX, hex_fonce, hex_clair, cle_role
+
+
+def _non_fini(v):
+    """Vrai pour un float NaN ou infini : openpyxl l'écrirait en <v>nan</v>
+    ou <v></v>, une cellule invalide qu'Excel signale comme fichier corrompu."""
+    return isinstance(v, float) and not math.isfinite(v)
+
+
+def _somme_finie(valeurs):
+    """Somme qui ignore None, NaN et infini : un seul NaN ferait un total NaN."""
+    return sum(v for v in valeurs if v is not None and not _non_fini(v))
 
 
 def _libelle_type(valeur):
@@ -60,16 +72,29 @@ def _params_segments(config, separateur=" — "):
         _avec_mat("%s = %s m" % (i18n.tr('rap_par_lit_pose'),
                                  _nb(cfg.get('ep_lit_pose', 0.10))),
                   'materiau_lit_pose'),
-        "%s = %s m" % (i18n.tr('rap_par_larg_cond', reseau='EU'),
-                       _nb(cfg.get('largeur_conduite_eu', 0.80))),
-        "%s = %s m" % (i18n.tr('rap_par_larg_cond', reseau='EP'),
-                       _nb(cfg.get('largeur_conduite_ep', 0.80))),
-        "%s = %s m" % (i18n.tr('rap_par_larg_branch', reseau='EU'),
-                       _nb(cfg.get('largeur_branchement_eu', 0.60))),
-        "%s = %s m" % (i18n.tr('rap_par_larg_branch', reseau='EP'),
-                       _nb(cfg.get('largeur_branchement_ep', 0.60))),
     ]
-    if cfg.get('_avec_aep'):
+    from ..tools.calc_cubature import largeur_auto_actif, ep_blindage_reseau
+    if largeur_auto_actif(cfg, 'EU'):
+        # Mode auto : les largeurs saisies EU/EP ne servent pas, ne pas les afficher
+        segments.append(i18n.tr(
+            'rap_par_larg_auto', ep=_nb(ep_blindage_reseau(cfg, 'EU'))))
+    else:
+        segments += [
+            "%s = %s m" % (i18n.tr('rap_par_larg_cond', reseau='EU'),
+                           _nb(cfg.get('largeur_conduite_eu', 0.80))),
+            "%s = %s m" % (i18n.tr('rap_par_larg_cond', reseau='EP'),
+                           _nb(cfg.get('largeur_conduite_ep', 0.80))),
+            "%s = %s m" % (i18n.tr('rap_par_larg_branch', reseau='EU'),
+                           _nb(cfg.get('largeur_branchement_eu', 0.60))),
+            "%s = %s m" % (i18n.tr('rap_par_larg_branch', reseau='EP'),
+                           _nb(cfg.get('largeur_branchement_ep', 0.60))),
+        ]
+    # Largeurs AEP toujours listées, comme celles d'EU/EP : savoir si le réseau
+    # AEP est actif dans le projet n'est pas simple depuis la config seule.
+    if largeur_auto_actif(cfg, 'AEP'):
+        segments.append(i18n.tr(
+            'rap_par_larg_auto_aep', ep=_nb(ep_blindage_reseau(cfg, 'AEP'))))
+    else:
         segments += [
             "%s = %s m" % (i18n.tr('rap_par_larg_cond', reseau='AEP'),
                            _nb(cfg.get('largeur_conduite_aep', 0.60))),
@@ -113,7 +138,8 @@ class CubatureDialog(QDialog):
         'col_id', 'col_reseau', 'col_type', 'col_materiau', 'col_diametre_court',
         'col_nom_debut', 'col_nom_fin',
         'col_long_2d', 'col_long_3d', 'col_pente',
-        'col_profondeur_moy', 'col_largeur', 'rap_surf_ouv',
+        'col_profondeur_min', 'col_profondeur_max', 'col_profondeur_moy',
+        'col_largeur', 'rap_surf_ouv',
         'col_deblai',
         'rap_recap_lit_pose', 'rap_recap_enrobage', 'rap_recap_conduite',
         'rap_recap_ch_inf', 'rap_recap_ch_sup', 'rap_recap_remblai',
@@ -151,9 +177,21 @@ class CubatureDialog(QDialog):
 
     @staticmethod
     def _avg(values):
-        """Moyenne des valeurs non None, ou None si aucune valeur valide."""
-        vals = [v for v in values if v is not None]
+        """Moyenne des valeurs non None et finies, ou None si aucune valeur valide."""
+        vals = [v for v in values if v is not None and not _non_fini(v)]
         return sum(vals) / len(vals) if vals else None
+
+    @staticmethod
+    def _mini(values):
+        """Plus petite valeur non None et finie (profondeur mini d'un groupe)."""
+        vals = [v for v in values if v is not None and not _non_fini(v)]
+        return min(vals) if vals else None
+
+    @staticmethod
+    def _maxi(values):
+        """Plus grande valeur non None et finie (profondeur maxi d'un groupe)."""
+        vals = [v for v in values if v is not None and not _non_fini(v)]
+        return max(vals) if vals else None
 
     @staticmethod
     def _listing_ouvrages(noeuds):
@@ -243,9 +281,6 @@ class CubatureDialog(QDialog):
         super().__init__(parent)
         self.results = results
         self.config = config
-        # Largeurs AEP dans les paramètres affichés, seulement s'il y a de l'AEP.
-        if any(r.get('reseau') == 'AEP' for r in results):
-            self.config = dict(config, _avec_aep=True)
         self.bfs_prefix = bfs_prefix  # ex: "REP01_REP04" pour le mode BFS
         self._ouvrir_dossier = True   # False le temps d'un export groupé
         self.show_remblai = show_remblai
@@ -368,10 +403,38 @@ class CubatureDialog(QDialog):
         self._populate_table()
         self._adjust_size_to_content()
 
+    @staticmethod
+    def _ligne_remblai_douteuse(r):
+        """Vrai si le remblai de la ligne est inconnu ou borné à 0 (diamètre
+        manquant, tranchée trop étroite)."""
+        return bool(r.get('err_diametre') or r.get('err_tranchee_etroite'))
+
+    def _notes_remblai(self):
+        """Phrases de récapitulatif sur les lignes dont le remblai est douteux.
+
+        Vide hors mode remblai : ces défauts ne touchent que le remblai. Une
+        phrase par défaut, avec le nombre de lignes concernées.
+        """
+        if not self.show_remblai:
+            return []
+        n_diam = sum(1 for r in self.results if r.get('err_diametre'))
+        n_etroit = sum(1 for r in self.results if r.get('err_tranchee_etroite'))
+        notes = []
+        if n_diam:
+            notes.append(i18n.tr('cb_note_remblai_diametre', n=n_diam))
+        if n_etroit:
+            notes.append(i18n.tr('cb_note_remblai_etroite', n=n_etroit))
+        return notes
+
     def _update_info_label(self):
         segments = _params_segments(self.config)
         if self.show_remblai:
             segments += _params_remblai_segments(self.config)
+            segments += self._notes_remblai()
+        # D'où viennent ces réglages : à l'écran seulement (PDF et XLSX
+        # gardent leurs segments, partagés avec ce calcul).
+        from .quick_config_widgets import cubature_source
+        segments.insert(0, i18n.tr('cub_source_' + cubature_source()))
         self.info.setText("  |  ".join(segments))
 
     def _populate_table(self):
@@ -434,10 +497,10 @@ class CubatureDialog(QDialog):
             self.table.setItem(row, 0, label_item)
             self.table.setSpan(row, 0, 1, 7)  # ID, Réseau, Type, Matériau, Ø, Nom début, Nom fin
 
-            subtotal_vals = {7: sous_l2d, 8: sous_l3d, 12: sous_surface,
-                             13: sous_total}
+            subtotal_vals = {7: sous_l2d, 8: sous_l3d, 14: sous_surface,
+                             15: sous_total}
             for i, c in enumerate(self._VOL_BREAKDOWN):
-                subtotal_vals[14 + i] = sous_vol[c['key']]
+                subtotal_vals[16 + i] = sous_vol[c['key']]
 
             for col in range(1, len(self._COLUMNS)):
                 text = f"{subtotal_vals[col]:.2f}" if col in subtotal_vals else ""
@@ -465,8 +528,8 @@ class CubatureDialog(QDialog):
         # elles restent masquées depuis le dernier appel avec show_remblai=False.
         active_keys = {c['key'] for c in self._active_vol_cols()}
         for i, c in enumerate(self._VOL_BREAKDOWN):
-            # 14 : la décomposition commence après la colonne Déblai (13).
-            self.table.setColumnHidden(14 + i, c['key'] not in active_keys)
+            # 16 : la décomposition commence après la colonne Déblai (15).
+            self.table.setColumnHidden(16 + i, c['key'] not in active_keys)
 
     def _set_row(self, row, data):
         diam = data.get('diametre')
@@ -481,10 +544,12 @@ class CubatureDialog(QDialog):
             f"{data.get('l2d', 0):.2f}",
             f"{data.get('l3d', 0):.2f}",
             f"{data.get('pente_pct', 0):.2f}" if data.get('pente_pct') is not None else '—',
+            f"{data.get('prof_min', 0):.2f}" if data.get('prof_min') is not None else i18n.tr('rap_absence_fe'),
+            f"{data.get('prof_max', 0):.2f}" if data.get('prof_max') is not None else i18n.tr('rap_absence_fe'),
             f"{data.get('prof_moy', 0):.2f}" if data.get('prof_moy') is not None else i18n.tr('rap_absence_fe'),
             f"{data.get('largeur', 0):.2f}",
             f"{data.get('surface', 0):.2f}" if data.get('surface') is not None else '—',
-            # Colonne 13 = Déblai : le volume total de la tranchée. Les colonnes
+            # Colonne 15 = Déblai : le volume total de la tranchée. Les colonnes
             # suivantes en sont la décomposition, dont le remblai proprement dit
             # (déblai moins lit de pose, enrobage, conduite et chaussée). L'ordre
             # doit suivre _COLUMNS, qui est aussi celui de l'export CSV.
@@ -496,7 +561,8 @@ class CubatureDialog(QDialog):
             f"{data.get('vol_chaussee_sup', 0):.2f}" if data.get('vol_chaussee_sup') is not None else '—',
             f"{data.get('vol_remblai', 0):.2f}" if data.get('vol_remblai') is not None else '—',
         ]
-        grey = data.get('err_debut') or data.get('err_fin')
+        grey = (data.get('err_debut') or data.get('err_fin')
+                or (self.show_remblai and self._ligne_remblai_douteuse(data)))
         for col, val in enumerate(vals):
             item = QTableWidgetItem(val)
             item.setTextAlignment(Qt.AlignmentFlag.AlignCenter if col >= 7 else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -565,7 +631,7 @@ class CubatureDialog(QDialog):
             vol_cols = self._active_vol_cols()
             with open(path, 'w', newline='', encoding='utf-8-sig') as f:
                 writer = csv.writer(f)
-                header = self._column_labels()[:13]
+                header = self._column_labels()[:15]
                 header.append(i18n.tr('rap_deblai_total'))
                 header += [i18n.tr('col_csv_remblai',
                                    libelle=i18n.tr(c['recap_label']))
@@ -580,18 +646,27 @@ class CubatureDialog(QDialog):
                         r.get('nom_debut'), r.get('nom_fin'),
                         r.get('l2d'), r.get('l3d'),
                         r.get('pente_pct') if r.get('pente_pct') is not None else '',
+                        r.get('prof_min') if r.get('prof_min') is not None else '',
+                        r.get('prof_max') if r.get('prof_max') is not None else '',
                         r.get('prof_moy') if r.get('prof_moy') is not None else '',
                         r.get('largeur'),
                         r.get('surface') if r.get('surface') is not None else '',
                     ]
                     row.append(r.get('volume') if r.get('volume') is not None else '')
                     row += [r.get(c['field']) if r.get(c['field']) is not None else '' for c in vol_cols]
+                    # Injection de formule : un texte débutant par = + - @ serait
+                    # évalué par Excel ; l'apostrophe le force en texte. Les
+                    # nombres (négatifs compris) ne sont pas des str : intacts.
+                    row = ["'" + v if isinstance(v, str) and v[:1] in ('=', '+', '-', '@')
+                           else v for v in row]
                     writer.writerow(row)
                 # En fin de fichier et non en tête : une ligne avant l'en-tête
                 # casse l'import du CSV dans un tableur ou un script.
                 from ..tools import avertissement
                 writer.writerow([])
                 writer.writerow([avertissement.texte_court()])
+                for note in self._notes_remblai():
+                    writer.writerow([note])
             self._open_folder(path)
         except Exception as e:
             QMessageBox.critical(self, i18n.tr('cb_err_csv'), str(e))
@@ -886,13 +961,15 @@ class CubatureDialog(QDialog):
                         (i18n.tr('rap_fin'), ""),
                         (i18n.tr('rap_l2d'), "m"), (i18n.tr('rap_l3d'), "m"),
                         (i18n.tr('rap_pente'), "%"),
+                        (i18n.tr('rap_prof_min'), "m"),
+                        (i18n.tr('rap_prof_max'), "m"),
                         (i18n.tr('rap_prof_moy'), "m"),
                         (i18n.tr('rap_larg'), "m"), (i18n.tr('rap_surf'), "m²")]
             # Ordre du chantier : on métré, on déblaie, puis on remblaie.
             # Le déblai précède donc sa décomposition en remblai.
-            IDX_DEBLAI = len(pdf_cols)          # 12
+            IDX_DEBLAI = len(pdf_cols)          # 14
             pdf_cols.append((i18n.tr('rap_deblai'), "m³"))
-            idx_vol_debut = len(pdf_cols)       # 13
+            idx_vol_debut = len(pdf_cols)       # 15
             pdf_cols += [(i18n.tr(c['pdf_label']), "m³") for c in vol_cols]
             n_total = len(pdf_cols)  # nombre total de colonnes
             entetes_cells = [
@@ -902,7 +979,7 @@ class CubatureDialog(QDialog):
                 for lib, uni in pdf_cols
             ]
             # Bandeau de groupe : les colonnes de remblai décomposent le
-            # déblai, il faut que ça se voie. Colonnes 12..n-2 = remblai,
+            # déblai, il faut que ça se voie. Colonnes 15..n-2 = remblai,
             # dernière colonne = déblai.
             bandeau = [''] * n_total
             if vol_cols:
@@ -922,13 +999,19 @@ class CubatureDialog(QDialog):
             # Colonnes sommables / moyennables dans la ligne de sous-total.
             # Une pente ou une largeur ne s'additionnent pas : on en donne la
             # moyenne, signalée en italique.
-            IDX_SOMME = [6, 7, 11, IDX_DEBLAI] + list(range(idx_vol_debut, n_total))
+            IDX_SOMME = [6, 7, 13, IDX_DEBLAI] + list(range(idx_vol_debut, n_total))
             # La pente (indice 8) est volontairement absente : moyenner des
             # pentes de tronçons de longueurs différentes n'a pas de sens, et
             # la fenêtre Cubature des tranchées ne la totalise pas non plus.
-            IDX_MOYENNE = [9, 10]
-            CHAMPS = {6: 'l2d', 7: 'l3d', 8: 'pente_pct', 9: 'prof_moy',
-                      10: 'largeur', 11: 'surface', IDX_DEBLAI: 'volume'}
+            # Profondeurs : mini = plus petit des mini (indice 9), maxi = plus
+            # grand des maxi (indice 10), moyenne = moyenne des moyennes
+            # (indice 11, calcul inchangé).
+            IDX_MOYENNE = [11, 12]
+            IDX_MINI = [9]
+            IDX_MAXI = [10]
+            CHAMPS = {6: 'l2d', 7: 'l3d', 8: 'pente_pct', 9: 'prof_min',
+                      10: 'prof_max', 11: 'prof_moy',
+                      12: 'largeur', 13: 'surface', IDX_DEBLAI: 'volume'}
             for _i, _c in enumerate(vol_cols):
                 CHAMPS[idx_vol_debut + _i] = _c['field']
             header_color = colors.HexColor(color_hex)
@@ -972,6 +1055,8 @@ class CubatureDialog(QDialog):
                         _n(r.get('l2d', 0)),
                         _n(r.get('l3d', 0)),
                         _n(r.get('pente_pct')),
+                        _n(r.get('prof_min'), vide=i18n.tr('rap_absence_fe_court')),
+                        _n(r.get('prof_max'), vide=i18n.tr('rap_absence_fe_court')),
                         _n(r.get('prof_moy'), vide=i18n.tr('rap_absence_fe_court')),
                         _n(r.get('largeur', 0)),
                         _n(r.get('surface')),
@@ -1009,13 +1094,18 @@ class CubatureDialog(QDialog):
                     sous_raw[idx] = _n(total_col)
                     sous_cells[idx] = Paragraph(
                         "<b>%s</b>" % sous_raw[idx], cell_style)
-                for idx in IDX_MOYENNE:
+                for idx in IDX_MOYENNE + IDX_MINI + IDX_MAXI:
                     champ = CHAMPS.get(idx)
                     valeurs = [r.get(champ) for r in sous_results
                                if r.get(champ) is not None]
                     if not valeurs:
                         continue
-                    sous_raw[idx] = _n(sum(valeurs) / len(valeurs))
+                    if idx in IDX_MINI:
+                        sous_raw[idx] = _n(min(valeurs))
+                    elif idx in IDX_MAXI:
+                        sous_raw[idx] = _n(max(valeurs))
+                    else:
+                        sous_raw[idx] = _n(sum(valeurs) / len(valeurs))
                     sous_cells[idx] = Paragraph(
                         "<i>%s</i>" % sous_raw[idx], cell_style)
                 raw_data.append(sous_raw)
@@ -1099,16 +1189,18 @@ class CubatureDialog(QDialog):
 
         # Meme ordre que le tableau de detail : metre, deblai, remblai.
         recap_cols = ["", i18n.tr('rap_nb'),
+                      i18n.tr('col_profondeur_min'),
+                      i18n.tr('col_profondeur_max'),
                       i18n.tr('col_profondeur_moy'),
                       i18n.tr('col_largeur'),
                       i18n.tr('rap_surf_ouv'),
                       i18n.tr('rap_deblai') + " (m³)"] + \
             [i18n.tr(c['recap_label']) for c in vol_cols]
         if vol_cols:
-            recap_widths = [46*mm, 10*mm, 15*mm, 13*mm, 17*mm, 20*mm] + \
+            recap_widths = [46*mm, 10*mm, 15*mm, 15*mm, 15*mm, 13*mm, 17*mm, 20*mm] + \
                 [c['recap_width']*mm for c in vol_cols]
         else:
-            recap_widths = [70*mm, 15*mm, 18*mm, 15*mm, 25*mm, 27*mm]
+            recap_widths = [70*mm, 15*mm, 18*mm, 18*mm, 18*mm, 15*mm, 25*mm, 27*mm]
         n_recap = len(recap_cols)
 
         recap_rows = [recap_cols]
@@ -1127,9 +1219,13 @@ class CubatureDialog(QDialog):
                 sous_results = [r for r in self.results
                                 if r.get('reseau') == r_name and r.get('type') == sous_type]
                 profmoy_avg = self._avg([r.get('prof_moy') for r in sous_results])
+                profmin = self._mini([r.get('prof_min') for r in sous_results])
+                profmax = self._maxi([r.get('prof_max') for r in sous_results])
                 largeur_avg = self._avg([r.get('largeur') for r in sous_results])
                 row_data = [Paragraph(f"&nbsp;&nbsp;&nbsp;{sous_label}", cell_left),
                             Paragraph(str(cnt), cell_style),
+                            Paragraph(_n(profmin), cell_style),
+                            Paragraph(_n(profmax), cell_style),
                             Paragraph(_n(profmoy_avg), cell_style),
                             Paragraph(_n(largeur_avg), cell_style)]
                 row_data.append(Paragraph(_n(surf) if cnt > 0 else '—', cell_style))
@@ -1144,10 +1240,14 @@ class CubatureDialog(QDialog):
             # Sous-total réseau
             reseau_results_r = [r for r in self.results if r.get('reseau') == r_name]
             reseau_profmoy_avg = self._avg([r.get('prof_moy') for r in reseau_results_r])
+            reseau_profmin = self._mini([r.get('prof_min') for r in reseau_results_r])
+            reseau_profmax = self._maxi([r.get('prof_max') for r in reseau_results_r])
             reseau_largeur_avg = self._avg([r.get('largeur') for r in reseau_results_r])
             st_row = [Paragraph("<i>%s</i>" % i18n.tr('rap_sous_total_court', reseau=r_name),
                       cell_left),
                       Paragraph(f"<b>{r_count}</b>", cell_style),
+                      Paragraph("<b>%s</b>" % _n(reseau_profmin), cell_style),
+                      Paragraph("<b>%s</b>" % _n(reseau_profmax), cell_style),
                       Paragraph("<b>%s</b>" % _n(reseau_profmoy_avg), cell_style),
                       Paragraph("<b>%s</b>" % _n(reseau_largeur_avg), cell_style)]
             st_row.append(Paragraph("<b>%s</b>" % _n(r_surf), cell_style))
@@ -1161,9 +1261,13 @@ class CubatureDialog(QDialog):
         # TOTAL PROJET
         grand_surf = sum(r[5] for r in recap_data)  # reseau_surface
         grand_profmoy_avg = self._avg([r.get('prof_moy') for r in self.results])
+        grand_profmin = self._mini([r.get('prof_min') for r in self.results])
+        grand_profmax = self._maxi([r.get('prof_max') for r in self.results])
         grand_largeur_avg = self._avg([r.get('largeur') for r in self.results])
         total_row_data = [Paragraph("<b>%s</b>" % i18n.tr('rap_total_projet'), cell_left),
                           Paragraph(f"<b>{grand_count}</b>", cell_style),
+                          Paragraph("<b>%s</b>" % _n(grand_profmin), cell_style),
+                          Paragraph("<b>%s</b>" % _n(grand_profmax), cell_style),
                           Paragraph("<b>%s</b>" % _n(grand_profmoy_avg), cell_style),
                           Paragraph("<b>%s</b>" % _n(grand_largeur_avg), cell_style)]
         total_row_data.append(Paragraph("<b>%s</b>" % _n(grand_surf), cell_style))
@@ -1203,6 +1307,9 @@ class CubatureDialog(QDialog):
         # Titre et tableau solidaires : le récapitulatif tenait sur une page,
         # mais son en-tête restait seul en bas de la précédente.
         story.append(KeepTogether([recap_titre, recap_tbl]))
+        for note in self._notes_remblai():
+            story.append(Spacer(1, 1.5*mm))
+            story.append(Paragraph(note, subtitle_style))
 
         # ── Synthèse des ouvrages ──────────────────────────────────
         # Pas de saut de page : la synthèse tient sous le récapitulatif et
@@ -1416,6 +1523,8 @@ class CubatureDialog(QDialog):
             vol_field = {c['key']: c['field'] for c in vol_cols}
 
             recap_cols = ["", i18n.tr('rap_nb'),
+                          i18n.tr('col_profondeur_min'),
+                          i18n.tr('col_profondeur_max'),
                           i18n.tr('col_profondeur_moy'),
                           i18n.tr('col_largeur'),
                           i18n.tr('rap_surf_ouv'),
@@ -1463,27 +1572,33 @@ class CubatureDialog(QDialog):
                     ('Branchement', i18n.tr('cb_branchements'))]:
                     sous_results = [r for r in reseau_results if r.get('type') == sous_type]
                     cnt = len(sous_results)
-                    vol = sum(r.get('volume', 0.0) or 0.0 for r in sous_results)
-                    surf = sum(r.get('surface', 0.0) or 0.0 for r in sous_results)
+                    vol = _somme_finie(r.get('volume') for r in sous_results)
+                    surf = _somme_finie(r.get('surface') for r in sous_results)
                     profmoy_avg = self._avg([r.get('prof_moy') for r in sous_results])
+                    profmin = self._mini([r.get('prof_min') for r in sous_results])
+                    profmax = self._maxi([r.get('prof_max') for r in sous_results])
                     largeur_avg = self._avg([r.get('largeur') for r in sous_results])
 
                     c = ws_recap.cell(row=row, column=1, value=f"   {sous_label}")
                     c.font = normal_font; c.border = thin_border
                     c = ws_recap.cell(row=row, column=2, value=cnt)
                     c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
-                    c = ws_recap.cell(row=row, column=3, value=round(profmoy_avg, 2) if profmoy_avg is not None else '—')
+                    c = ws_recap.cell(row=row, column=3, value=round(profmin, 2) if profmin is not None else '—')
                     c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
-                    c = ws_recap.cell(row=row, column=4, value=round(largeur_avg, 2) if largeur_avg is not None else '—')
+                    c = ws_recap.cell(row=row, column=4, value=round(profmax, 2) if profmax is not None else '—')
+                    c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
+                    c = ws_recap.cell(row=row, column=5, value=round(profmoy_avg, 2) if profmoy_avg is not None else '—')
+                    c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
+                    c = ws_recap.cell(row=row, column=6, value=round(largeur_avg, 2) if largeur_avg is not None else '—')
                     c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
 
-                    col = 5
+                    col = 7
                     c = ws_recap.cell(row=row, column=col, value=round(surf, 2) if cnt > 0 else '—'); col += 1
                     c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
                     c = ws_recap.cell(row=row, column=col, value=round(vol, 2) if cnt > 0 else '—'); col += 1
                     c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
                     for key in vol_keys:
-                        v = sum(r.get(vol_field[key], 0.0) or 0.0 for r in sous_results) if cnt > 0 else None
+                        v = _somme_finie(r.get(vol_field[key]) for r in sous_results) if cnt > 0 else None
                         c = ws_recap.cell(row=row, column=col, value=round(v, 2) if v is not None else '—')
                         c.font = normal_font; c.alignment = Alignment(horizontal='center'); c.border = thin_border
                         if v is not None:
@@ -1502,17 +1617,23 @@ class CubatureDialog(QDialog):
                         top=Side(style='thin'), bottom=Side(style='thin'),
                         left=Side(style='thin'), right=Side(style='thin'))
                 reseau_profmoy_avg = self._avg([r.get('prof_moy') for r in reseau_results])
+                reseau_profmin = self._mini([r.get('prof_min') for r in reseau_results])
+                reseau_profmax = self._maxi([r.get('prof_max') for r in reseau_results])
                 reseau_largeur_avg = self._avg([r.get('largeur') for r in reseau_results])
                 c = ws_recap.cell(row=row, column=1, value=i18n.tr('rap_sous_total_court', reseau=r_name))
                 c.font = Font(bold=True, size=10, italic=True); c.fill = subtotal_fill
                 c = ws_recap.cell(row=row, column=2, value=reseau_count)
                 c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
-                c = ws_recap.cell(row=row, column=3, value=round(reseau_profmoy_avg, 2) if reseau_profmoy_avg is not None else '—')
+                c = ws_recap.cell(row=row, column=3, value=round(reseau_profmin, 2) if reseau_profmin is not None else '—')
                 c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
-                c = ws_recap.cell(row=row, column=4, value=round(reseau_largeur_avg, 2) if reseau_largeur_avg is not None else '—')
+                c = ws_recap.cell(row=row, column=4, value=round(reseau_profmax, 2) if reseau_profmax is not None else '—')
+                c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
+                c = ws_recap.cell(row=row, column=5, value=round(reseau_profmoy_avg, 2) if reseau_profmoy_avg is not None else '—')
+                c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
+                c = ws_recap.cell(row=row, column=6, value=round(reseau_largeur_avg, 2) if reseau_largeur_avg is not None else '—')
                 c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
 
-                col = 5
+                col = 7
                 c = ws_recap.cell(row=row, column=col, value=round(reseau_surface, 2)); col += 1
                 c.font = Font(bold=True, size=10); c.fill = subtotal_fill; c.alignment = Alignment(horizontal='center')
                 c = ws_recap.cell(row=row, column=col, value=round(reseau_total, 2)); col += 1
@@ -1534,17 +1655,23 @@ class CubatureDialog(QDialog):
                     top=Side(style='medium'), bottom=Side(style='thin'),
                     left=Side(style='thin'), right=Side(style='thin'))
             grand_profmoy_avg = self._avg([r.get('prof_moy') for r in self.results])
+            grand_profmin = self._mini([r.get('prof_min') for r in self.results])
+            grand_profmax = self._maxi([r.get('prof_max') for r in self.results])
             grand_largeur_avg = self._avg([r.get('largeur') for r in self.results])
             c = ws_recap.cell(row=row, column=1, value=i18n.tr('rap_total_projet'))
             c.font = Font(bold=True, size=11); c.fill = total_fill
             c = ws_recap.cell(row=row, column=2, value=grand_count)
             c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
-            c = ws_recap.cell(row=row, column=3, value=round(grand_profmoy_avg, 2) if grand_profmoy_avg is not None else '—')
+            c = ws_recap.cell(row=row, column=3, value=round(grand_profmin, 2) if grand_profmin is not None else '—')
             c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
-            c = ws_recap.cell(row=row, column=4, value=round(grand_largeur_avg, 2) if grand_largeur_avg is not None else '—')
+            c = ws_recap.cell(row=row, column=4, value=round(grand_profmax, 2) if grand_profmax is not None else '—')
+            c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
+            c = ws_recap.cell(row=row, column=5, value=round(grand_profmoy_avg, 2) if grand_profmoy_avg is not None else '—')
+            c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
+            c = ws_recap.cell(row=row, column=6, value=round(grand_largeur_avg, 2) if grand_largeur_avg is not None else '—')
             c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
 
-            col = 5
+            col = 7
             c = ws_recap.cell(row=row, column=col, value=round(grand_surface, 2)); col += 1
             c.font = Font(bold=True, size=11); c.fill = total_fill; c.alignment = Alignment(horizontal='center')
             c = ws_recap.cell(row=row, column=col, value=round(grand_total, 2)); col += 1
@@ -1561,9 +1688,11 @@ class CubatureDialog(QDialog):
             else:
                 ws_recap.column_dimensions['B'].width = 12
                 ws_recap.column_dimensions['C'].width = 16
-                ws_recap.column_dimensions['D'].width = 14
-                ws_recap.column_dimensions['E'].width = 18
-                ws_recap.column_dimensions['F'].width = 18
+                ws_recap.column_dimensions['D'].width = 16
+                ws_recap.column_dimensions['E'].width = 16
+                ws_recap.column_dimensions['F'].width = 14
+                ws_recap.column_dimensions['G'].width = 18
+                ws_recap.column_dimensions['H'].width = 18
 
             # ── Feuille 2 : Données détaillées ─────────────────────
             ws_data = wb.create_sheet(i18n.tr('rap_donnees_detaillees'))
@@ -1576,9 +1705,9 @@ class CubatureDialog(QDialog):
             # décomposent le remblai, la colonne T porte le déblai. Sans lui,
             # « Vol. remblai » et « Déblai » se lisent comme deux totaux de
             # même nature alors que le premier entre dans le second.
-            N_COLS = len(self._COLUMNS)          # 20
-            COL_DEBLAI = 14                      # N
-            COL_VOL_DEBUT, COL_VOL_FIN = 15, N_COLS   # O..T
+            N_COLS = len(self._COLUMNS)          # 22
+            COL_DEBLAI = 16                      # P
+            COL_VOL_DEBUT, COL_VOL_FIN = 17, N_COLS   # Q..V
             for debut, fin, titre in (
                     (1, COL_DEBLAI - 1, i18n.tr('rap_metre')),
                     (COL_DEBLAI, COL_DEBLAI, i18n.tr('col_deblai')),
@@ -1613,6 +1742,8 @@ class CubatureDialog(QDialog):
                     r.get('nom_debut'), r.get('nom_fin'),
                     r.get('l2d'), r.get('l3d'),
                     r.get('pente_pct') if r.get('pente_pct') is not None else '',
+                    r.get('prof_min') if r.get('prof_min') is not None else i18n.tr('rap_absence_fe'),
+                    r.get('prof_max') if r.get('prof_max') is not None else i18n.tr('rap_absence_fe'),
                     r.get('prof_moy') if r.get('prof_moy') is not None else i18n.tr('rap_absence_fe'),
                     r.get('largeur'),
                     r.get('surface') if r.get('surface') is not None else '',
@@ -1624,7 +1755,8 @@ class CubatureDialog(QDialog):
                     r.get('vol_chaussee_sup') if r.get('vol_chaussee_sup') is not None else '',
                     r.get('vol_remblai') if r.get('vol_remblai') is not None else '',
                 ]
-                grey = r.get('err_debut') or r.get('err_fin')
+                grey = (r.get('err_debut') or r.get('err_fin')
+                        or (self.show_remblai and self._ligne_remblai_douteuse(r)))
                 for col_idx, val in enumerate(vals, 1):
                     cell = ws_data.cell(row=row_idx, column=col_idx, value=val)
                     cell.fill = row_fill
@@ -1646,15 +1778,15 @@ class CubatureDialog(QDialog):
 
             # Masquer colonnes selon mode
             if not self.show_remblai:
-                # Colonnes de remblai O..T. La borne s'arretait a R : la
+                # Colonnes de remblai Q..V. La borne s'arretait a R : la
                 # colonne « Vol. remblai » restait visible en mode cubature.
                 for c in range(COL_VOL_DEBUT, COL_VOL_FIN + 1):
                     ws_data.column_dimensions[get_column_letter(c)].hidden = True
             else:
                 if not self.config.get('chaussee_inf', False):
-                    ws_data.column_dimensions[get_column_letter(18)].hidden = True
+                    ws_data.column_dimensions[get_column_letter(20)].hidden = True
                 if not self.config.get('chaussee_sup', False):
-                    ws_data.column_dimensions[get_column_letter(19)].hidden = True
+                    ws_data.column_dimensions[get_column_letter(21)].hidden = True
 
             # ── Ligne sous-total avec formules SUBTOTAL ──────────────
             subtotal_row = last_data_row + 2  # saute une ligne
@@ -1673,13 +1805,17 @@ class CubatureDialog(QDialog):
                     left=Side(style='thin'), right=Side(style='thin'))
 
             # Colonnes numériques avec SUBTOTAL (109=SUM, 101=AVERAGE)
-            sum_cols = {8: 'H', 9: 'I', 13: 'M', 14: 'N', 15: 'O', 16: 'P',
-                        17: 'Q', 18: 'R', 19: 'S', 20: 'T'}
+            sum_cols = {8: 'H', 9: 'I', 15: 'O', 16: 'P', 17: 'Q', 18: 'R',
+                        19: 'S', 20: 'T', 21: 'U', 22: 'V'}
             # Colonne 10 (J) = Pente : pas de moyenne, cf. remarque dans
             # la construction du sous-total PDF.
-            avg_cols = {11: 'K', 12: 'L'}
+            avg_cols = {13: 'M', 14: 'N'}
+            # Profondeur mini (K) et maxi (L) : plus petit des mini, plus grand
+            # des maxi (SUBTOTAL 105 = MIN, 104 = MAX), comme les lignes affichées.
+            min_cols = {11: 'K'}
+            max_cols = {12: 'L'}
 
-            for col_idx_1based, col_letter in {**sum_cols, **avg_cols}.items():
+            for col_idx_1based, col_letter in {**sum_cols, **avg_cols, **min_cols, **max_cols}.items():
                 c = ws_data.cell(row=subtotal_row, column=col_idx_1based)
                 c.font = subtotal_font; c.fill = subtotal_fill_xl
                 c.alignment = Alignment(horizontal='center')
@@ -1694,6 +1830,17 @@ class CubatureDialog(QDialog):
             for col_idx_1based, col_letter in avg_cols.items():
                 ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \
                     f"=SUBTOTAL(101,{col_letter}{premiere_data}:{col_letter}{last_data_row})"
+
+            for col_idx_1based, col_letter in min_cols.items():
+                ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \
+                    f"=SUBTOTAL(105,{col_letter}{premiere_data}:{col_letter}{last_data_row})"
+            for col_idx_1based, col_letter in max_cols.items():
+                ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \
+                    f"=SUBTOTAL(104,{col_letter}{premiere_data}:{col_letter}{last_data_row})"
+
+            for k, note in enumerate(self._notes_remblai()):
+                c = ws_data.cell(row=subtotal_row + 2 + k, column=1, value=note)
+                c.font = Font(size=9, italic=True, color='8A5300')
 
             # ── Feuille 3 : Synthèse ouvrages (tronçons/branchements par Ø/matériau, regards, tabourets) ──
             ws_synth = wb.create_sheet(i18n.tr('rap_synthese_court'))
@@ -1790,6 +1937,25 @@ class CubatureDialog(QDialog):
             ws_synth.column_dimensions['A'].width = 22
             ws_synth.column_dimensions['B'].width = 12
             ws_synth.column_dimensions['C'].width = 18
+
+            # Nettoyage final de toutes les cellules, en un seul passage :
+            # - NaN / infini : remplacés par la valeur d'absence de la feuille
+            #   ('' dans les données détaillées, '—' ailleurs), sinon cellule
+            #   numérique invalide ;
+            # - texte débutant par = + - @ (nom de regard, matériau, projet…) :
+            #   forcé en type texte, sinon openpyxl écrit « =R1 » comme formule.
+            #   Seule la ligne SUBTOTAL de la feuille de données reste formule.
+            for ws in wb.worksheets:
+                absent = '' if ws is ws_data else '—'
+                for ligne in ws.iter_rows():
+                    for cell in ligne:
+                        v = cell.value
+                        if _non_fini(v):
+                            cell.value = absent
+                        elif isinstance(v, str) and v[:1] in ('=', '+', '-', '@'):
+                            if ws is ws_data and cell.row == subtotal_row:
+                                continue
+                            cell.data_type = 's'
 
             # Pied de page d'impression sur chaque feuille : la mention suit
             # le classeur jusque sur papier.

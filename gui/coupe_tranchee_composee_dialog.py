@@ -15,6 +15,10 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.core import QgsSettings, QgsMessageLog, Qgis
 
+from ..tools.calc_cubature import (
+    _largeur_tranchee, largeur_auto_actif, ep_blindage_reseau, dext_aep,
+)
+
 try:
     from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
     from matplotlib.figure import Figure
@@ -79,6 +83,39 @@ def _luminance(hex_color):
     h = hex_color.lstrip('#')
     r, g, b = (int(h[i:i+2], 16) / 255.0 for i in (0, 2, 4))
     return 0.299 * r + 0.587 * g + 0.114 * b
+
+def _cfg_cubature():
+    """Config de cubature courante ({} si illisible : écarts manuels alors)."""
+    try:
+        from .config_dialog import get_cubature_config
+        return get_cubature_config()
+    except Exception as err:
+        QgsMessageLog.logMessage(
+            f"Config de cubature illisible, écarts saisis conservés : {err}",
+            "CanaPlan", Qgis.MessageLevel.Warning)
+        return {}
+
+
+def _ecarts_fascicule(t, cfg):
+    """Si la largeur automatique est active pour le réseau de la tranche :
+    (écart de chaque côté, largeur L, Dext en m, épaisseur de blindage, nom du
+    fascicule) ; sinon None (écarts saisis).
+
+    Même règle que le métré : L = _largeur_tranchee(...) avec la profondeur du
+    FOND DE FOUILLE (fil d'eau + lit de pose, comme calc_cubature qui part de
+    tn - fe_radier + lit). Matériau vide : Dext = DN, comme pour un PVC/PE."""
+    reseau = t.get('reseau', 'EU')
+    if not cfg or not largeur_auto_actif(cfg, reseau):
+        return None
+    dn = t.get('dn', 300)
+    mat = t.get('materiau', '') or ''
+    prof = t.get('profondeur', 1.80) + t.get('ep_lit_pose', 0.10)
+    largeur = _largeur_tranchee(cfg, reseau, 'conduite', dn, prof, mat)
+    dext = (dext_aep(dn, mat) or dn) / 1000.0
+    ecart = max(0.05, (largeur - dext) / 2.0)
+    return (ecart, largeur, dext, ep_blindage_reseau(cfg, reseau),
+            '71' if reseau == 'AEP' else '70-I')
+
 
 def _set_combo(combo, text):
     idx = combo.findText(text)
@@ -265,6 +302,12 @@ class CoupeTrancheeComposeeDialog(QDialog):
         self._sp_ecd.valueChanged.connect(self._on_field_changed)
         f2.addRow(i18n.tr('dt_lbl_ecart_droit'), self._sp_ecd)
 
+        # Visible seulement quand les écarts viennent du fascicule
+        self._lbl_ecart_fasc = QLabel()
+        self._lbl_ecart_fasc.setWordWrap(True)
+        self._lbl_ecart_fasc.setVisible(False)
+        f2.addRow(self._lbl_ecart_fasc)
+
         vb.addWidget(grp2)
 
         # ── Remblai ───────────────────────────────────────────────────────────
@@ -450,8 +493,28 @@ class CoupeTrancheeComposeeDialog(QDialog):
             self._sp_ep_cs.setValue(t.get('ep_chaussee_sup', 0.08))
             _set_combo(self._cb_mat_cs, t.get('mat_chaussee_sup', 'Enrobé'))
             self._update_ch_enabled()
+            self._sync_ecarts(t)
         finally:
             self._updating = False
+
+    def _sync_ecarts(self, t):
+        """Affiche les écarts : dérivés du fascicule (grisés) ou saisis. Les
+        écarts saisis de t ne sont jamais écrasés par la valeur dérivée, pour
+        les retrouver en repassant en mode manuel. Appelé avec _updating vrai."""
+        fa = _ecarts_fascicule(t, _cfg_cubature())
+        for sp in (self._sp_ecg, self._sp_ecd):
+            sp.setEnabled(fa is None)
+            sp.setToolTip(i18n.tr('dt_ecart_fascicule_tip') if fa else "")
+        if fa:
+            self._sp_ecg.setValue(fa[0])
+            self._sp_ecd.setValue(fa[0])
+            self._lbl_ecart_fasc.setText(i18n.tr(
+                'dt_ecart_fascicule', fasc=fa[4],
+                larg=i18n.nombre(fa[1], 2), ep=i18n.nombre(fa[3], 2)))
+        else:
+            self._sp_ecg.setValue(t.get('ecart_gauche', 0.40))
+            self._sp_ecd.setValue(t.get('ecart_droit', 0.40))
+        self._lbl_ecart_fasc.setVisible(fa is not None)
 
     def _on_field_changed(self, *_):
         if self._updating or self._current < 0:
@@ -467,8 +530,6 @@ class CoupeTrancheeComposeeDialog(QDialog):
         t['materiau']        = self._cb_mat.currentText()
         t['profondeur']      = self._sp_prof.value()
         t['espace_gauche']   = self._sp_esp_g.value()
-        t['ecart_gauche']    = self._sp_ecg.value()
-        t['ecart_droit']     = self._sp_ecd.value()
         t['ep_lit_pose']     = self._sp_ep_lit.value()
         t['mat_lit_pose']    = self._cb_mat_lit.currentText()
         t['ep_enrobage']     = self._sp_ep_enr.value()
@@ -480,6 +541,17 @@ class CoupeTrancheeComposeeDialog(QDialog):
         t['chaussee_sup']    = self._chk_sup.isChecked()
         t['ep_chaussee_sup'] = self._sp_ep_cs.value()
         t['mat_chaussee_sup']= self._cb_mat_cs.currentText()
+        # Écarts saisis : relus seulement en mode manuel (en mode fascicule les
+        # champs affichent une valeur dérivée et grisée)
+        if self._sp_ecg.isEnabledTo(self):
+            t['ecart_gauche'] = self._sp_ecg.value()
+            t['ecart_droit']  = self._sp_ecd.value()
+        # Réseau, DN, matériau, profondeur ou lit ont pu changer la largeur
+        self._updating = True
+        try:
+            self._sync_ecarts(t)
+        finally:
+            self._updating = False
         self._refresh_list()
         self._draw()
 
@@ -496,15 +568,22 @@ class CoupeTrancheeComposeeDialog(QDialog):
 
         # ── Passe 1 : calcul géométrie de chaque tranche ─────────────────────
         tdata     = []
+        cfg       = _cfg_cubature()
         x_cur     = 0.0
         max_above = 0.0
         max_below = 0.0
 
         for t in self._tranches:
             dn_m   = t.get('dn', 300) / 1000.0
-            r      = dn_m / 2.0
             ecg    = t.get('ecart_gauche',  0.40)
             ecd    = t.get('ecart_droit',   0.40)
+            fa     = _ecarts_fascicule(t, cfg)
+            if fa:
+                # Largeur = L du métré : on dessine le tuyau à son Dext réel,
+                # sinon (fonte) ecg + DN + ecd ne retomberait pas sur L
+                ecg = ecd = fa[0]
+                dn_m = fa[2]
+            r      = dn_m / 2.0
             esp    = t.get('espace_gauche', 0.0)
             h      = t.get('profondeur',    1.80)
             ep_lit = t.get('ep_lit_pose',   0.10)

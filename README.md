@@ -13,7 +13,7 @@
 **Plugin QGIS de dessin topologique de réseaux d'assainissement et d'eau potable — EU / EP / AEP, du tracé terrain à la livraison StaR-Eau**
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.40%2B%20%7C%204.x-green?logo=qgis&logoColor=white)](https://qgis.org)
-[![Version](https://img.shields.io/badge/version-2.6-blue)](#-changelog)
+[![Version](https://img.shields.io/badge/version-2.6.1-blue)](#-changelog)
 [![Qt](https://img.shields.io/badge/Qt-5%20%7C%206-brightgreen?logo=qt&logoColor=white)](https://qgis.org)
 [![StaR-Eau](https://img.shields.io/badge/StaR--Eau-V2024%20CNIG%2FASTEE-orange)](#-export-star-eau-cnig--astee-v2024)
 [![Langues](https://img.shields.io/badge/langues-FR%20%7C%20EN%20%7C%20ES%20%7C%20PT%20%7C%20DE-purple)](#-langues--languages)
@@ -147,7 +147,7 @@ de piquage y devient une valeur calculee a partir de la pente.
 
 | Outil | Description |
 |---|---|
-| **Cubature / Remblai tranchees** | Calcule le volume de deblai des tranchees. Mode BFS (2 regards), axe trace (buffer 3 m) ou reseau complet. Formule : `Volume = largeur × L3D × (prof_debut + prof_fin) / 2`. Une case a cocher **« Afficher le detail remblai »** dans la fenetre de resultats affiche/masque a la volee les colonnes de decomposition du remblai (lit de pose, enrobage, conduite, chaussee inf/sup, remblai) sans refaire le calcul — parametrage des materiaux et epaisseurs dans la Configuration rapide (onglet Remblai). Sous-totaux par colonne (lineaires, surfaces, volumes) sur chaque ligne de sous-total EU/EP. Onglet/section **Synthese des ouvrages** (tronçons et branchements groupes par materiau/diametre, comptage des regards et tabourets). Fenetre redimensionnable, plein ecran, et qui s'ajuste automatiquement au nombre de lignes et de colonnes affichees. Export CSV, PDF, Excel. |
+| **Cubature / Remblai tranchees** | Calcule le volume de deblai des tranchees. Mode BFS (2 regards), axe trace (buffer 3 m) ou reseau complet. Formule : `Volume = largeur × L3D × (prof_debut + prof_fin) / 2`. **Largeur** saisie, ou calculee selon le **fascicule 70-I** (EU/EP, tableau 11) ou le **fascicule 71** (AEP, tableau 2) : Dext + L selon le diametre exterieur et la profondeur moyenne, plus 2 × l'epaisseur du blindage des 1,30 m (epaisseur reglee par bloc EU/EP et AEP). Colonnes **profondeur mini / maxi / moyenne**. Lignes douteuses grisees et signalees : diametre manquant (remblai inconnu), tranchee trop etroite (remblai ramene a 0). Reglages enregistres **dans le `.bet`** du projet. Une case a cocher **« Afficher le detail remblai »** dans la fenetre de resultats affiche/masque a la volee les colonnes de decomposition du remblai (lit de pose, enrobage, conduite, chaussee inf/sup, remblai) sans refaire le calcul — parametrage des materiaux et epaisseurs dans la Configuration rapide (onglet Remblai). Sous-totaux par colonne (lineaires, surfaces, volumes) sur chaque ligne de sous-total EU/EP. Onglet/section **Synthese des ouvrages** (tronçons et branchements groupes par materiau/diametre, comptage des regards et tabourets). Fenetre redimensionnable, plein ecran, et qui s'ajuste automatiquement au nombre de lignes et de colonnes affichees. Export CSV, PDF, Excel. |
 
 ### 🔢 Renumerotation
 
@@ -344,8 +344,10 @@ colorés par réseau (EU rouge, EP bleu) pour s'y retrouver d'un coup d'œil :
     <img src="images/Assistant_etape31_choixreseau.png" alt="Étape 3.1 — Réseau par défaut">
   </div>
 
-- *Cubature* — épaisseur du lit de pose et largeurs de tranchée, avec aperçu
-  visuel de la coupe pour la sélection courante.
+- *Cubature* — épaisseur du lit de pose et largeurs de tranchée par bloc
+  EU / EP et AEP, saisies ou selon le fascicule 70-I / 71, avec aperçu
+  visuel de la coupe pour la sélection courante (détail :
+  [Cubature et remblai](#-cubature-et-remblai-1)).
 
   <div align="center">
     <img src="images/Assistant_etape32_cubature.png" alt="Étape 3.2 — Cubature">
@@ -491,10 +493,40 @@ diamètre de la conduite), export PDF ou PNG au format et à l'échelle choisis.
 
 #### 🚧 Cubature et remblai
 
+**Onglet Cubature de la configuration.** Le lit de pose est commun ; les
+largeurs de tranchée se règlent par bloc, **EU / EP** et **AEP**. Pour
+chaque bloc, une case calcule la largeur selon le fascicule :
+
+- **EU / EP** : fascicule 70-I, tableau 11 ;
+- **AEP** : fascicule 71, tableau 2.
+
+La largeur vaut Dext + L. La valeur L dépend du diamètre extérieur (table
+NF EN 545 pour la fonte ductile) et de la **profondeur moyenne** du tronçon.
+À partir de 1,30 m, la tranchée est blindée : CanaPlan ajoute 2 ×
+l'épaisseur du blindage, réglée séparément pour chaque bloc. Les largeurs
+saisies sont alors grisées, et l'aperçu indique « selon fascicule ».
+
+<div align="center">
+  <img src="images/config_cubature.png" alt="Onglet Cubature : blocs EU / EP et AEP, largeur selon le fascicule 70-I, épaisseur du blindage">
+</div>
+
+Le bouton ⓘ ouvre une coupe type cotée, où le Dext et la profondeur se
+changent à la volée, et le tableau théorique des largeurs du fascicule.
+
+<div align="center">
+  <img src="images/config_cubature_fascicule70.png" alt="Coupe type de tranchée et tableau 11 du fascicule 70-I">
+</div>
+
+Les réglages de cubature et de remblai sont **enregistrés dans le `.bet`** :
+un projet rouvert sur un autre poste donne le même métré. Un ancien `.bet`
+sans réglages, ou un nouveau projet, prend les réglages du poste. La case
+*Utiliser aussi comme réglages par défaut pour les nouveaux projets* les
+recopie sur le poste.
+
 Options de calcul (périmètre tout le projet / EU seul / EP seul, conduites
 et/ou branchements, sélection par parcours BFS entre deux regards ou par
 tracé d'un axe) puis résultats détaillés par tronçon : longueur, pente,
-volumes de lit de pose, enrobage, conduite, chaussées et remblai, avec
+profondeurs mini, maxi et moyenne, volumes de lit de pose, enrobage, conduite, chaussées et remblai, avec
 sous-totaux et export CSV / PDF / Excel.
 
 <div align="center">
@@ -735,7 +767,8 @@ muets ne figurent ni sur le graphique ni dans le cartouche. Le profil groupé
 superpose EU, EP et AEP, chaque réseau avec sa propre table de nœuds. La
 coupe transversale déduit le fil d'eau manquant de la couverture ; la
 cubature a ses largeurs de tranchée AEP (0,60 m conduite, 0,40 m branchement
-par défaut).
+par défaut), ou les calcule selon le fascicule 71 (voir
+[Cubature et remblai](#-cubature-et-remblai-1)).
 
 <div align="center">
   <img src="images/aep_profil.png" alt="Profil en long AEP">
@@ -1611,7 +1644,7 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 - **Move with re-anchoring:** moving a structure drags the connected pipes and connections along. Tap-in points slide along their parent pipe, updating chainage and tap-in level.
 - **Slope entry table:** find the chain between two manholes, then apply a constant slope, a slope computed from the two known invert levels, or a fixed depth over the whole chain.
 - **Longitudinal profiles:** EU, EP or combined along a drawn axis, with a value table and tap-in markers.
-- **Trench volumes and backfill:** excavation and imported materials broken down into bedding, surround, pipe and backfill, with optional road sub-base and surface course.
+- **Trench volumes and backfill:** excavation and imported materials broken down into bedding, surround, pipe and backfill, with optional road sub-base and surface course. Trench width entered by hand or computed from the French standards (fascicule 70-I for sewers, fascicule 71 for water mains) from the outside diameter, the mean depth and the shoring thickness; minimum, maximum and mean depth columns; settings saved in the `.bet` project.
 - **Cross sections and a composite trench designer**, exportable to PDF and PNG.
 - **Labels:** fixed point size or scaled to a printing scale, with a zoom-out threshold, per-network and per-type visibility, and a choice of displayed fields.
 - **Renumbering** of manholes and inspection chambers along a chain, with configurable prefixes and starting numbers.
@@ -1625,6 +1658,7 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 - **Magic Box**: automatic service connections on the pipes you click — one per parcel, per building or per street number, on both sides or one — previewed before drawing.
 - **SchemAEP**: a fittings diagram for each water node (tees, valves, flanges, sockets, hydrants…), started from the pipes that reach the node and the fitting of its type, with joint checks and bill of materials; saved on the node in the `.bet`, exported as PDF pages (6 diagrams per A4 sheet) and SVG files. See [📐 SchemAEP](#-schemaep--schémas-de-nœuds-aep).
 - **Data-entry table, SLOPE chain**: water meters can start or end a chain (through their service connection).
+- **New in 2.6.1**: trench width computed from the French standards (fascicule 70-I for sewers, 71 for water mains) from the outside diameter and mean depth, with shoring; minimum / maximum / mean depth columns and more reliable backfill volumes; volume settings saved in the `.bet`; crossings between networks with vertical clearance; storm-water inlets and gullies; numbered and labelled tapping points; label hiding and AEP meter filter fixes.
 - **New in 2.6**: redesigned DXF import (one row per layer and entity type, preview, import only what is ticked), contour lines from the IGN DEM with elevations in the DXF, DXF labels with frames and leader lines, Magic Box keeping networks 1 m apart and EU/EP in one trench, new SchemAEP layout.
 - **New in 2.4**: redesigned PDF title block (scale bar, north arrow, networks, CRS and heights, revision, location mini-map), basemap fallback when a tile server stalls (print without it or retry in 2 minutes), timed export progress window, labels that avoid pipes, customisable coloured side panel.
 
@@ -1690,7 +1724,7 @@ Del levantamiento de campo a la entrega, una sola herramienta cubre toda la cade
 - **Movimiento con reajuste** de las tuberías y acometidas conectadas.
 - **Tabla de entrada de pendiente** sobre la cadena entre dos pozos: pendiente constante, calculada o profundidad fija.
 - **Perfiles longitudinales** EU, EP o agrupados, con tabla de valores.
-- **Cubicación y relleno:** desmonte y materiales aportados desglosados (cama, recubrimiento, tubería, relleno, calzada).
+- **Cubicación y relleno:** desmonte y materiales aportados desglosados (cama, recubrimiento, tubería, relleno, calzada). Ancho de zanja manual o calculado según los fascículos franceses 70-I (saneamiento) y 71 (agua potable), con el diámetro exterior, la profundidad media y el espesor del entibado.
 - **Secciones transversales** y diseñador de zanjas compuestas, exportables a PDF y PNG.
 - **Etiquetas** con tamaño fijo o adaptado a la escala de impresión, y umbral de visualización.
 - **Impresión multihoja** en PDF con plano de conjunto, y exportación DXF 2018.
@@ -1728,7 +1762,7 @@ Do levantamento de campo à entrega, uma só ferramenta cobre toda a cadeia: imp
 - **Deslocação com reajuste** das condutas e ramais ligados.
 - **Tabela de entrada de declive** na cadeia entre duas caixas: declive constante, calculado ou profundidade fixa.
 - **Perfis longitudinais** EU, EP ou agrupados, com tabela de valores.
-- **Cubagem e aterro:** escavação e materiais aplicados decompostos (leito, envolvimento, conduta, aterro, faixa de rodagem).
+- **Cubagem e aterro:** escavação e materiais aplicados decompostos (leito, envolvimento, conduta, aterro, faixa de rodagem). Largura da vala manual ou calculada segundo os fascículos franceses 70-I (saneamento) e 71 (água potável), com o diâmetro exterior, a profundidade média e a espessura da entivação.
 - **Cortes transversais** e desenhador de valas compostas, exportáveis para PDF e PNG.
 - **Rótulos** com tamanho fixo ou adaptado à escala de impressão, e limiar de exibição.
 - **Impressão multifolha** em PDF com planta de conjunto, e exportação DXF 2018.
@@ -1766,7 +1800,7 @@ Von der Feldaufnahme bis zur Übergabe deckt ein einziges Werkzeug die gesamte K
 - **Verschieben mit Nachführung** der angeschlossenen Leitungen und Hausanschlüsse.
 - **Gefälle-Eingabetabelle** für die Kette zwischen zwei Schächten: konstantes, berechnetes Gefälle oder feste Tiefe.
 - **Längsschnitte** EU, EP oder kombiniert, mit Werttabelle.
-- **Massenberechnung und Verfüllung:** Aushub und eingebaute Materialien aufgeschlüsselt (Bettung, Ummantelung, Leitung, Verfüllung, Fahrbahn).
+- **Massenberechnung und Verfüllung:** Aushub und eingebaute Materialien aufgeschlüsselt (Bettung, Ummantelung, Leitung, Verfüllung, Fahrbahn). Grabenbreite manuell oder nach den französischen Fascicules 70-I (Abwasser) und 71 (Trinkwasser) berechnet, aus Außendurchmesser, mittlerer Tiefe und Verbaudicke.
 - **Querschnitte** und Zeichner für zusammengesetzte Gräben, als PDF und PNG exportierbar.
 - **Beschriftungen** mit fester Größe oder an den Druckmaßstab angepasst, mit Anzeigeschwelle.
 - **Mehrblattdruck** als PDF mit Übersichtsplan sowie DXF-2018-Export.
@@ -1907,6 +1941,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
+| **2.6.1** | **Largeur de tranchée selon le fascicule** 70-I (EU/EP) ou 71 (AEP) : profondeur moyenne, blindage par bloc, coupe type et tableau (ⓘ) — **cubature** : profondeurs mini / maxi / moyenne, remblai fiabilisé (diamètre manquant, tranchée trop étroite, Dext de la fonte), réglages enregistrés dans le `.bet` — **croisements** entre réseaux avec écart vertical — **équipements EP** (grilles, avaloirs, caniveaux) — **piquages** EU/EP numérotés et étiquetés — correctifs : masquage des étiquettes, compteurs AEP, conduites fusionnées à la suppression d'un regard, pentes recalculées, export Excel |
 | **2.6** | **Import DXF** repense (tableau calque + type d'objet, apercu, import de la seule selection) — **Courbes de niveau** depuis le MNT IGN, altitude dans le DXF — **export DXF** : etiquettes encadrees et lignes de rappel, hachures corrigees, unites en metres — **Magic Box** : reseaux ecartes de 1 m, EU et EP dans la meme tranchee — **SchemAEP** : nouvelle interface — correctifs : sens des conduites a la renumerotation, cubature et profondeur AEP au piquage, contre-pentes signalees |
 | **2.5** | **Transfert CanaTopo** par QR code (trois etapes, chiffre, reseau local) — fond **OpenTopoMap** — **Enregistrer sous** en une seule fenetre — couches de releve rechargees a la place des anciennes et au-dessus des fonds raster |
 | **2.4** | **Cartouche** repensé (barre d'échelle, nord, réseaux, références, indice, mini-plan de situation) — **fonds indisponibles** : nouvel essai puis choix sans fond / réessayer dans 2 min — **fenêtre de suivi de l'export** chronométrée — cadrage automatique sans planche tête en bas, planches réparties et moins nombreuses — **onglet Interface** (panneau coloré, ordre des entrées) — étiquettes qui évitent les conduites — Magic Box : portée réglable — fenêtre d'export compacte, cubature par réseau — correctifs : robinets AEP du mauvais côté sur les planches tournées, outil actif et tableau de saisie cassés après enregistrement ou chargement du `.bet`, choix du dossier masqué dans l'assistant en mode International, branchements AEP sans repère sur le profil en long |
@@ -1930,6 +1965,42 @@ CanaPlan/
 
 <details>
 <summary>Détail complet des versions</summary>
+
+### 2.6.1
+
+- **Largeur de tranchée selon le fascicule** : une case par bloc dans
+  l'onglet Cubature, fascicule 70-I (EU/EP, tableau 11) et fascicule 71
+  (AEP, tableau 2). Largeur = Dext + L, selon le diamètre extérieur (table
+  NF EN 545 pour la fonte) et la **profondeur moyenne** du tronçon ; dès
+  1,30 m, 2 × l'épaisseur du blindage, réglée par bloc. Bouton ⓘ : coupe
+  type cotée et tableau théorique. L'aperçu, le récapitulatif de
+  l'assistant, la coupe de tranchée composée et la coupe transversale
+  suivent la même règle.
+- **Cubature** : colonnes profondeur mini, maxi et moyenne (écran, PDF,
+  XLSX, CSV, récapitulatifs). Remblai : laissé vide et signalé quand le
+  diamètre manque, ramené à 0 et signalé quand la tranchée est trop
+  étroite ; volume de la conduite et enrobage au Dext pour la fonte.
+  Réglages de cubature et de remblai **enregistrés dans le `.bet`** ; ceux
+  du poste servent aux anciens projets et aux nouveaux. Mode « le long d'un
+  axe » limité au réseau choisi ; projet AEP seul accepté.
+- **Croisements entre réseaux** (Sorties) : points de croisement et écart
+  vertical disponible, statut conflit / insuffisant (seuil 0,20 m) / OK.
+- **Équipements EP** : grille avaloir, grille circulaire, avaloir, avaloir
+  sélectif, caniveau à grille, chacun avec son symbole.
+- **Piquages EU/EP** : numéro P01, P02… posé par la renumérotation,
+  étiquette au départ du branchement (cote en option) et famille
+  « Piquages » dans la gestion des étiquettes.
+- **Correctifs** : masquage des étiquettes conservé après validation ;
+  filtre des compteurs AEP (une seule case « Compteurs ») ; suppression
+  d'un regard intermédiaire : les deux conduites sont fusionnées ; pentes
+  recalculées après déplacement, insertion ou tracé ; export Excel (cellules
+  vides, textes commençant par = + - @, caractères de contrôle) ; plantage
+  au déchargement du plugin.
+- **API** : `croisements`, `equipement_ep`, `renumeroter(piquages=…)`,
+  `config(cubature=…)` écrit enfin les bons réglages (option
+  `defaut_poste`), `coupe_type` renvoie le chemin du fichier, réglages
+  `largeur_auto_eu_ep`, `largeur_auto_aep`, `ep_blindage_eu_ep`,
+  `ep_blindage_aep` pour `cubature` et `coupe_type`.
 
 ### 2.6
 

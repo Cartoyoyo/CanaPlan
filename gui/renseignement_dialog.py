@@ -244,7 +244,8 @@ class RenseignementDialog(QDialog):
         # AEP : l'en-tête nomme la classe de l'ouvrage (« Vanne V01 »).
         type_w = self.widgets.get('type')
         if isinstance(type_w, QComboBox) and type_w.currentData():
-            type_label = R.libelle_type(type_w.currentData())
+            type_label = (R.libelle_type_ep(type_w.currentData())
+                          if self._equipement_ep() else R.libelle_type(type_w.currentData()))
 
         nom_w = self.widgets.get('nom')
         nom = nom_w.text().strip() if isinstance(nom_w, QLineEdit) else ''
@@ -491,6 +492,10 @@ class RenseignementDialog(QDialog):
                 ouvrir_fenetre(plugin, couches, fid)
         QTimer.singleShot(0, ouvrir)
 
+    def _equipement_ep(self):
+        """Regard EP : son champ `type` choisit un équipement (pas une classe AEP)."""
+        return self.reseau == 'EP' and self.role == 'regard'
+
     def _make_type_combo(self, raw_val):
         """Classe AEP : liste fermée des codes du registre, libellés traduits.
 
@@ -500,6 +505,16 @@ class RenseignementDialog(QDialog):
         l'enregistrement sans que l'opérateur l'ait choisi.
         """
         w = QComboBox()
+        if self._equipement_ep():
+            # EP : regard de visite (type vide) ou équipement de surface.
+            actuel = None if raw_val is None or raw_val == NULL else str(raw_val)
+            codes = list(R.EP_TYPES)
+            if actuel and actuel not in codes:
+                w.addItem(actuel, actuel)
+            for code in codes:
+                w.addItem(R.libelle_type_ep(code), code)
+            w.setCurrentIndex(max(0, w.findData(actuel or R.EP_TYPE_REGARD)))
+            return w
         if self.role == 'regard':
             codes = list(R.AEP_NOEUD_TYPES)
             defaut = R.AEP_NOEUD_TYPE_DEFAUT
@@ -614,6 +629,8 @@ class RenseignementDialog(QDialog):
                 val = widget.value()          # None si vide
             elif name == 'type' and isinstance(widget, QComboBox):
                 val = widget.currentData()    # code normatif, pas le libellé
+                if self._equipement_ep():
+                    val = R.ep_type_stocke(val)   # regard de visite = NULL
             elif isinstance(widget, QComboBox):
                 val = widget.currentText().strip() or None
             else:

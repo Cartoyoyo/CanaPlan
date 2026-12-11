@@ -116,9 +116,13 @@ def synchroniser_robinets(couches):
                 return fid
         return None
 
+    from .branchement_libre import est_libre
     departs_libres = []
     utilises = set()
     for br in branchements.getFeatures():
+        # Branchement non raccordé : pas de robinet, il n'est sur aucune conduite.
+        if est_libre(br):
+            continue
         pt = _depart(br)
         if pt is None:
             continue

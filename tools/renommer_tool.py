@@ -5,7 +5,7 @@ from qgis.PyQt.QtGui import QColor
 from . import layer_ok as _ok
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit,
-    QSpinBox, QDialogButtonBox, QLabel, QMessageBox,
+    QSpinBox, QDialogButtonBox, QLabel, QMessageBox, QCheckBox,
 )
 
 from . import i18n
@@ -14,9 +14,11 @@ from . import reseaux as R
 from .graph_utils import _to_float, build_graph, bfs
 from .qt_exec import exec_dialog
 
+# Piquage : « P » seul. Le réseau se lit déjà à la couleur de l'étiquette
+# (rouge EU, bleu EP) et un préfixe court tient dans le pavé du plan.
 _DEFAULTS = {
-    'EU': {'regard': 'REU',  'tabouret': 'EU-BRCHT'},
-    'EP': {'regard': 'REP',  'tabouret': 'EP-BRCHT'},
+    'EU': {'regard': 'REU',  'tabouret': 'EU-BRCHT', 'piquage': 'P'},
+    'EP': {'regard': 'REP',  'tabouret': 'EP-BRCHT', 'piquage': 'P'},
 }
 
 
@@ -26,7 +28,8 @@ _DEFAULTS = {
 
 class _PrefixDialog(QDialog):
 
-    def __init__(self, default_regard, default_tabouret, parent=None):
+    def __init__(self, default_regard, default_tabouret, parent=None,
+                 default_piquage='P'):
         super().__init__(parent)
         self.setWindowTitle(i18n.tr('ot_renum_titre'))
         layout = QVBoxLayout(self)
@@ -48,6 +51,17 @@ class _PrefixDialog(QDialog):
         form.addRow(i18n.tr('ot_lbl_depart_regards'),   self.sb_start_reg)
         form.addRow(i18n.tr('ot_lbl_prefixe_tabourets'), self.ed_tabouret)
         form.addRow(i18n.tr('ot_lbl_depart_tabourets'), self.sb_start_tab)
+        # Piquages : numérotés dans l'ordre des branchements, comme les
+        # tabourets ; décochable pour ne renuméroter que les ouvrages.
+        self.cb_piquage     = QCheckBox(i18n.tr('ot_lbl_piquages'))
+        self.cb_piquage.setChecked(True)
+        self.ed_piquage     = QLineEdit(default_piquage)
+        self.sb_start_piq   = _spinbox(1)
+        form.addRow(self.cb_piquage)
+        form.addRow(i18n.tr('ot_lbl_prefixe_piquages'), self.ed_piquage)
+        form.addRow(i18n.tr('ot_lbl_depart_piquages'), self.sb_start_piq)
+        self.cb_piquage.toggled.connect(self.ed_piquage.setEnabled)
+        self.cb_piquage.toggled.connect(self.sb_start_piq.setEnabled)
         layout.addLayout(form)
 
         note = QLabel(i18n.tr('ot_renum_exemple'))
@@ -74,6 +88,18 @@ class _PrefixDialog(QDialog):
     @property
     def start_num_tabouret(self):
         return self.sb_start_tab.value()
+
+    @property
+    def numeroter_piquages(self):
+        return self.cb_piquage.isChecked()
+
+    @property
+    def piquage_prefix(self):
+        return self.ed_piquage.text().strip()
+
+    @property
+    def start_num_piquage(self):
+        return self.sb_start_piq.value()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -166,7 +192,8 @@ class RenommerTool(QgsMapTool):
 
         defaults = _DEFAULTS.get(self.reseau, _DEFAULTS['EU'])
         dlg = _PrefixDialog(defaults['regard'], defaults['tabouret'],
-                            self.iface.mainWindow())
+                            self.iface.mainWindow(),
+                            default_piquage=defaults.get('piquage', 'P'))
         if exec_dialog(dlg) != QDialog.DialogCode.Accepted:
             return
 
@@ -174,6 +201,11 @@ class RenommerTool(QgsMapTool):
         tab_prefix  = dlg.tabouret_prefix
         n_reg       = dlg.start_num_regard
         n_tab_start = dlg.start_num_tabouret
+        # Dialogue de substitution (API, recettes) sans les trois attributs :
+        # piquages numérotés par défaut.
+        piq_on     = getattr(dlg, 'numeroter_piquages', True)
+        piq_prefix = getattr(dlg, 'piquage_prefix', defaults.get('piquage', 'P'))
+        n_piq      = getattr(dlg, 'start_num_piquage', 1)
 
         # ── Renommer les regards ─────────────────────────────────────────────
         regard_layer = self.couches['regard']
@@ -257,6 +289,27 @@ class RenommerTool(QgsMapTool):
             tab_num += 1
         tabouret_layer.commitChanges()
 
+        # ── Piquages : même parcours que les tabourets ───────────────────────
+        # Un piquage = le départ d'un branchement. Il suit donc le même ordre
+        # (abscisse depuis le départ choisi) : P05 est le départ du même
+        # branchement que le 5e tabouret. Tous les branchements du chemin en
+        # reçoivent un, tabouret ou non à leur arrivée ; ceux dont id_conduite
+        # est vide (non raccordés) ne sont pas sur le chemin et sont laissés.
+        nb_piq = 0
+        if piq_on:
+            from ..gui.etiquettes import ensure_champ_piquage, CHAMP_PIQUAGE
+            br_layer_piq = self.couches['branchement']
+            ensure_champ_piquage(br_layer_piq)
+            idx_piq = br_layer_piq.fields().indexOf(CHAMP_PIQUAGE)
+            br_layer_piq.startEditing()
+            for _s, br in br_on_path:
+                if br.geometry().isEmpty():
+                    continue
+                br_layer_piq.changeAttributeValue(
+                    br.id(), idx_piq, f"{piq_prefix}{n_piq + nb_piq:02d}")
+                nb_piq += 1
+            br_layer_piq.commitChanges()
+
         from ..gui.etiquettes import sync_labels_after_rename
         sync_labels_after_rename(regard_layer,   'regard',   self.reseau)
         sync_labels_after_rename(tabouret_layer, 'tabouret', self.reseau)
@@ -279,6 +332,11 @@ class RenommerTool(QgsMapTool):
                 fin=f"{tab_prefix}{tab_num - 1:02d}")
         else:
             msg += "\n" + i18n.tr('ot_renum_sans_tabouret')
+        if nb_piq:
+            msg += "\n" + i18n.tr(
+                'ot_renum_piquages', nb=nb_piq,
+                debut=f"{piq_prefix}{n_piq:02d}",
+                fin=f"{piq_prefix}{n_piq + nb_piq - 1:02d}")
         QMessageBox.information(None, i18n.tr('ot_renumerotation'), msg)
 
     # ------------------------------------------------------------------ AEP

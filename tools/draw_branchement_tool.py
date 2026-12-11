@@ -14,9 +14,15 @@ from qgis.PyQt.QtGui import QColor, QCursor
 
 from . import i18n
 from . import reseaux as R
+from . import branchement_libre as BL
 
 from .spatial_utils import nearest_point_feature, nearest_line_feature
 from .qt_exec import exec_dialog
+
+# Touche L (« branchement non raccordé ») désactivée le temps que
+# l'utilisateur la valide : remettre True pour la réactiver. Le reste du
+# code des branchements non raccordés (API, cubature, styles) reste en place.
+TOUCHE_L_ACTIVE = False
 
 
 class DrawBranchementTool(QgsMapToolEmitPoint):
@@ -58,6 +64,13 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         self.snapped_points = []    # points après snapping/projection
         self.id_conduite = None     # id de la conduite piquée
         self.pk_debut = None        # pk du point de piquage
+        # Branchement non raccordé (touche L) : le premier clic n'exige pas de
+        # conduite. `libre_mode` est l'option de l'opérateur ; `libre_depart`
+        # dit que CE tracé a démarré hors conduite (un clic sur une conduite
+        # reste un piquage normal, même option active).
+        self.libre_mode = False
+        self.libre_depart = False
+        self.cote_libre = None      # cote de départ saisie (API), sinon NULL
 
         # Rubber band pour le tracé temporaire
         self.rubber = QgsRubberBand(self.canvas, QgsWkbTypes.GeometryType.LineGeometry)
@@ -83,10 +96,23 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
     def activate(self):
         super().activate()
         self.canvas.setCursor(Qt.CursorShape.CrossCursor)
+        self._afficher_aide()
+
+    def _afficher_aide(self):
+        """Aide de l'outil dans la barre de messages ; l'option « non raccordé »
+        y est rappelée quand elle est active."""
         from qgis.utils import iface
+        iface.messageBar().clearWidgets()
+        texte = i18n.tr('ot_aide_branchement')
+        if self.libre_mode:
+            texte = i18n.tr('ot_aide_branchement_libre')
+        elif not TOUCHE_L_ACTIVE:
+            # Retire « · L : non raccordé » de l'aide (dernier segment)
+            segments = texte.split("  ·  ")
+            if segments and segments[-1].lstrip().startswith("L"):
+                texte = "  ·  ".join(segments[:-1])
         iface.messageBar().pushMessage(
-            f"Branchement {self.reseau}",
-            i18n.tr('ot_aide_branchement'),
+            f"Branchement {self.reseau}", texte,
             level=Qgis.MessageLevel.Info, duration=0,
         )
 
@@ -191,7 +217,7 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         self.snap_ticks.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self.highlight_band.reset(QgsWkbTypes.GeometryType.LineGeometry)
 
-        detect_tol = self._tol(200)
+        detect_tol = self._tol_conduite()
         regard_tol  = self._tol(10)
 
         # ── Priorité regard à 5 px ──────────────────────────────────────────
@@ -279,6 +305,17 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         if len(self.points) == 0:
             # Priorité regard, sinon piquage sur conduite
             result = self._snap_to_regard(point) or self._snap_to_conduite(point)
+            if not result and self.libre_mode:
+                # Option « non raccordé » : le branchement commence où l'on
+                # clique, sans conduite mère (id_conduite, pk_debut NULL).
+                self.libre_depart = True
+                self.snapped_points.append(point)
+                self.points.append(point)
+                self.rubber.addPoint(point)
+                self.snap_cross.reset(QgsWkbTypes.GeometryType.LineGeometry)
+                self.snap_ticks.reset(QgsWkbTypes.GeometryType.LineGeometry)
+                self.highlight_band.reset(QgsWkbTypes.GeometryType.LineGeometry)
+                return
             if not result:
                 QMessageBox.warning(None, i18n.tr('erreur'),
                     i18n.tr('ot_premier_point', reseau=self.reseau))
@@ -301,6 +338,11 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
             self._cancel()
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._finish()
+        elif (TOUCHE_L_ACTIVE and event.key() == Qt.Key.Key_L
+              and len(self.points) == 0):
+            # Bascule « branchement non raccordé » avant le premier clic.
+            self.libre_mode = not self.libre_mode
+            self._afficher_aide()
 
     def _reset(self):
         """Réinitialise l'état pour un nouveau tracé (outil reste actif)."""
@@ -313,6 +355,7 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         self.snapped_points = []
         self.id_conduite = None
         self.pk_debut = None
+        self.libre_depart = False
 
     def _cancel(self):
         """Annule le tracé en cours."""
@@ -337,7 +380,8 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         # AEP : le robinet de branchement est le nœud de départ, posé sur la
         # conduite principale au point de piquage (sans la couper, comme un
         # piquage EU/EP).
-        if R.est_aep(self.reseau):
+        # Départ libre : pas de conduite, donc pas de robinet à poser dessus.
+        if R.est_aep(self.reseau) and not self.libre_depart:
             self._create_robinet(self.snapped_points[0])
 
         # Création du branchement
@@ -356,6 +400,12 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         if self._tol_m is not None:
             return self._tol_m
         return px * self.canvas.mapUnitsPerPixel()
+
+    def _tol_conduite(self):
+        """Rayon d'accroche sur une conduite : 200 px d'ordinaire, resserré à
+        10 px sous l'option « non raccordé » — sinon tout clic proche du réseau
+        s'y piquerait et l'on ne pourrait plus poser un départ libre à côté."""
+        return self._tol(10 if self.libre_mode else 200)
 
     def _snap_to_regard(self, point):
         """
@@ -385,7 +435,7 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         Cherche la conduite la plus proche. Priorité regard à 5 px.
         Retourne (point_projeté, id_conduite, pk) ou None.
         """
-        tolerance  = self._tol(200)
+        tolerance  = self._tol_conduite()
         regard_tol = self._tol(10)
 
         # ── Priorité regard à 5 px ──────────────────────────────────────────
@@ -497,17 +547,18 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
     def _validate_topology(self):
         """Vérifie que le premier point est bien sur la conduite
            et le dernier sur un ouvrage."""
-        # Premier point
+        # Premier point (un départ libre n'a pas de conduite à vérifier)
         first = self.snapped_points[0]
         tolerance = 0.001
-        if not self.conduite_layer.boundingBoxOfSelected().isNull():
-            pass  # on pourrait vérifier la distance exacte
-        # On va projeter à nouveau et vérifier la distance
-        (sq_d, proj, av, lo) = self.conduite_layer.getFeature(self.id_conduite).geometry().closestSegmentWithContext(first)
-        if first.distance(proj) > tolerance:
-            QMessageBox.warning(None, i18n.tr('ot_validation'),
-                i18n.tr('ot_branch_debut'))
-            return False
+        if not self.libre_depart:
+            if not self.conduite_layer.boundingBoxOfSelected().isNull():
+                pass  # on pourrait vérifier la distance exacte
+            # On va projeter à nouveau et vérifier la distance
+            (sq_d, proj, av, lo) = self.conduite_layer.getFeature(self.id_conduite).geometry().closestSegmentWithContext(first)
+            if first.distance(proj) > tolerance:
+                QMessageBox.warning(None, i18n.tr('ot_validation'),
+                    i18n.tr('ot_branch_debut'))
+                return False
 
         # Dernier point
         last = self.snapped_points[-1]
@@ -531,7 +582,8 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         feat.setGeometry(geom)
         feat.setAttribute('id_conduite', self.id_conduite)
         feat.setAttribute('pk_debut',    self.pk_debut)
-        feat.setAttribute('sens',        "piquage -> ouvrage")
+        feat.setAttribute('sens',        BL.LIBRE if self.libre_depart
+                                         else BL.SENS_NORMAL)
 
         # Longueur = longueur de la géométrie
         fields = self.branchement_layer.fields()
@@ -540,7 +592,8 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
 
         # Cote piquage = interpolation FE amont/aval à la position pk_debut
         if fields.indexOf('cote_piquage') >= 0:
-            cote = self._calc_cote_piquage()
+            cote = (self.cote_libre if self.libre_depart
+                    else self._calc_cote_piquage())
             if cote is not None:
                 feat.setAttribute('cote_piquage', round(cote, 3))
 
@@ -552,6 +605,10 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
             feat.setAttribute('diametre', defaults[key]['diametre'])
         if fields.indexOf('materiau') >= 0 and defaults[key]['materiau']:
             feat.setAttribute('materiau', defaults[key]['materiau'])
+
+        if self.libre_depart:
+            # Ancien projet : le style n'a pas encore la marque de départ libre.
+            BL.appliquer_marque(self.branchement_layer, R.couleur(self.reseau))
 
         if not self.branchement_layer.isEditable():
             self.branchement_layer.startEditing()

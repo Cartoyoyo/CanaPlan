@@ -383,6 +383,9 @@ class MoveTool(QgsMapTool):
         elif self._sel_role == 'tabouret':
             self._move_branchement_tabouret_end(couches['branchement'],
                                                 old_point, new_point)
+        # Longueurs mises à jour ci-dessus : pentes et cotes de piquage suivent
+        from .calc_pentes import recalc_apres_edition
+        recalc_apres_edition(couches)
         self._synchroniser_aep()
 
         self._reset()
@@ -719,7 +722,12 @@ class MoveTool(QgsMapTool):
         if not branchement_layer.isEditable():
             branchement_layer.startEditing()
         modified = False
+        from .branchement_libre import est_libre
         for br_feat in branchement_layer.getFeatures():
+            # Un branchement non raccordé n'a pas de conduite à suivre : la
+            # recherche élargie le recollerait sinon à la plus proche.
+            if est_libre(br_feat):
+                continue
             br_geom = br_feat.geometry()
             if br_geom.isEmpty():
                 continue
@@ -878,9 +886,13 @@ class MoveTool(QgsMapTool):
 
         layer.changeGeometry(feat.id(), new_geom)
 
+        # Piquer explicitement un branchement non raccordé le raccorde : la
+        # marque `sens` est retirée, il redevient un branchement normal.
+        from .branchement_libre import est_libre, SENS_NORMAL
+        raccord = [('sens', SENS_NORMAL)] if est_libre(feat) else []
         for attr, val in (('pk_debut',    new_pk),
                           ('id_conduite', snap_cond.id()),
-                          ('longueur',    new_lon)):
+                          ('longueur',    new_lon), *raccord):
             idx = fields.indexOf(attr)
             if idx >= 0:
                 layer.changeAttributeValue(feat.id(), idx, val)
@@ -892,6 +904,8 @@ class MoveTool(QgsMapTool):
                 layer.changeAttributeValue(feat.id(), idx_cote, round(cote, 3))
 
         layer.commitChanges()
+        from .calc_pentes import recalc_apres_edition
+        recalc_apres_edition(self.couches.get(self._piquage_reseau))
         self._synchroniser_aep()
         self._reset()
         self.canvas.refresh()

@@ -361,14 +361,63 @@ class DeleteTool(QgsMapTool):
             return
 
         self._clear_hover()
+        self._appliquer_suppression(to_delete)
+        self.canvas.refresh()
+
+    def _appliquer_suppression(self, to_delete):
+        """Supprime {id_couche: (couche, {fids})}.
+
+        Un regard intermédiaire relié à exactement deux conduites est retiré
+        en les fusionnant (réseau continu, profil en long possible). Dans les
+        autres cas (regard d'extrémité, 3 conduites ou plus) les conduites
+        restent et l'utilisateur est prévenu que le réseau est ouvert.
+        Pentes et cotes de piquage sont ensuite recalculées."""
+        from .calc_pentes import fusionner_conduites_regard, recalc_apres_edition
+        fusions = 0
+        ouverts = 0
+        vus = set()
+        for reseau, couches in self.couches.items():
+            regard_layer = couches.get('regard')
+            if not _ok(regard_layer) or regard_layer.id() in vus:
+                continue
+            vus.add(regard_layer.id())
+            if regard_layer.id() not in to_delete:
+                continue
+            cond_layer = couches.get('conduite')
+            exclure = to_delete.get(cond_layer.id(), (None, set()))[1] if _ok(cond_layer) else set()
+            for fid in to_delete[regard_layer.id()][1]:
+                feat = regard_layer.getFeature(fid)
+                if not feat.isValid() or feat.geometry().isEmpty():
+                    continue
+                etat, nb = fusionner_conduites_regard(
+                    couches, feat.geometry().asPoint(), exclure)
+                if etat == 'fusion':
+                    fusions += 1
+                elif etat == 'ouvert':
+                    ouverts += nb
+
         for lyr, fids in to_delete.values():
             if not lyr.isEditable():
                 lyr.startEditing()
             for fid in fids:
                 lyr.deleteFeature(fid)
             lyr.commitChanges()
+
+        for couches in self.couches.values():
+            if _ok(couches.get('conduite')):
+                recalc_apres_edition(couches)
         self._synchroniser_aep()
-        self.canvas.refresh()
+
+        from qgis.utils import iface
+        if iface is not None:
+            if fusions:
+                iface.messageBar().pushMessage(
+                    "Effacer", i18n.tr('ot_fusion_conduites', nb=fusions),
+                    level=Qgis.MessageLevel.Info, duration=8)
+            if ouverts:
+                iface.messageBar().pushMessage(
+                    "Effacer", i18n.tr('ot_reseau_ouvert', nb=ouverts),
+                    level=Qgis.MessageLevel.Warning, duration=0)
 
     def _synchroniser_aep(self):
         """Robinets de branchement AEP recalés sur leurs branchements."""
@@ -452,13 +501,7 @@ class DeleteTool(QgsMapTool):
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
 
-        for lyr, fids in to_delete.values():
-            if not lyr.isEditable():
-                lyr.startEditing()
-            for fid in fids:
-                lyr.deleteFeature(fid)
-            lyr.commitChanges()
-        self._synchroniser_aep()
+        self._appliquer_suppression(to_delete)
 
         self._clear_highlights()
         self._pending.clear()

@@ -11,6 +11,9 @@ from qgis.PyQt.QtCore import Qt
 from ..tools import i18n
 
 _ROLES   = ('regard', 'tabouret', 'conduite', 'branchement')
+# Visibilité : les quatre couches + la famille « Piquages » (EU/EP), qui n'est
+# pas une couche mais une règle d'étiquette du branchement.
+_ROLES_VIS = _ROLES + ('piquage',)
 _RESEAUX = ('EU', 'EP', 'AEP')
 
 # Clés i18n, traduites à l'affichage
@@ -19,6 +22,7 @@ _ROLE_LABELS = {
     'tabouret':    'qc_tabourets',
     'conduite':    'qc_conduites',
     'branchement': 'qc_branchements',
+    'piquage':     'ea_piquages',
 }
 
 # Champs disponibles par rôle : (clé, libellé affiché)
@@ -50,6 +54,11 @@ ROLE_FIELDS_AVAIL = {
         ('pente',       'col_pente'),
         ('cote_piquage','col_cote_piquage'),
     ],
+    # EU/EP seulement : numéro P01 et, en option, la cote de piquage
+    'piquage': [
+        ('numero',       'col_piquage_num'),
+        ('cote_piquage', 'col_cote_piquage'),
+    ],
 }
 
 # Préférences par défaut : tout visible, tous les champs
@@ -57,8 +66,11 @@ DEFAULT_FIELDS = {
     role: {f: True for f, _ in fields}
     for role, fields in ROLE_FIELDS_AVAIL.items()
 }
+# La cote est déjà sur l'étiquette du branchement : le piquage n'affiche que
+# son numéro tant qu'on ne la demande pas.
+DEFAULT_FIELDS['piquage']['cote_piquage'] = False
 DEFAULT_VISIBILITY = {
-    reseau: {role: True for role in _ROLES}
+    reseau: {role: True for role in _ROLES_VIS}
     for reseau in _RESEAUX
 }
 
@@ -69,12 +81,12 @@ def prefs_from_dict(d):
     if d and 'EU' in d and isinstance(d.get('EU'), dict) and 'visibility' not in d:
         visibility = {r: dict(d.get(r, {})) for r in _RESEAUX}
         for r in _RESEAUX:
-            for role in _ROLES:
+            for role in _ROLES_VIS:
                 visibility[r].setdefault(role, True)
         return {'visibility': visibility, 'fields': _copy_default_fields()}
 
     prefs = {
-        'visibility': {r: {role: True for role in _ROLES} for r in _RESEAUX},
+        'visibility': {r: {role: True for role in _ROLES_VIS} for r in _RESEAUX},
         'fields':     _copy_default_fields(),
         'robinets':   True,
         'regards_compteur': True,
@@ -94,7 +106,7 @@ def prefs_from_dict(d):
         par_role = vis.get(reseau) if isinstance(vis, dict) else None
         if not isinstance(par_role, dict):
             continue
-        for role in _ROLES:
+        for role in _ROLES_VIS:
             if role in par_role:
                 prefs['visibility'][reseau][role] = bool(par_role[role])
 
@@ -127,7 +139,6 @@ class EtiquetteAffichageDialog(QDialog):
         self._vis_checks  = {}   # (reseau, role) → QCheckBox
         self._field_checks = {}  # (role, field)  → QCheckBox
         self._robinets_check = None   # colonne AEP « Robinets »
-        self._regards_check = None    # colonne AEP « Regards » (regards de comptage)
         self._build_ui()
 
     # ------------------------------------------------------------------ UI
@@ -149,7 +160,7 @@ class EtiquetteAffichageDialog(QDialog):
 
         # En-têtes colonnes (EU / EP)
         if any(r != 'AEP' for r in self._reseaux):
-            for col, role in enumerate(_ROLES):
+            for col, role in enumerate(_ROLES_VIS):
                 lbl = QLabel(i18n.tr(_ROLE_LABELS[role]))
                 lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 f2 = QFont(); f2.setBold(True)
@@ -157,7 +168,10 @@ class EtiquetteAffichageDialog(QDialog):
                 grid.addWidget(lbl, 0, col + 1)
 
         # Lignes EU / EP ; l'AEP a sa propre ligne d'en-têtes, à son vocabulaire :
-        # Nœuds, Compteurs, Regards (de comptage), Conduites, Branchements, Robinets.
+        # Nœuds, Compteurs, Conduites, Branchements, Robinets. « Compteurs »
+        # couvre toute la couche (regards compteurs et extrémités libres) :
+        # une colonne « Regards » à part visait les vrais compteurs RC et
+        # laissait la case « Compteurs » ne masquer que les extrémités libres.
         from ..tools.reseaux import hex_fonce
         f2 = QFont(); f2.setBold(True)
         row = 0
@@ -166,7 +180,7 @@ class EtiquetteAffichageDialog(QDialog):
             color = hex_fonce(reseau)
             if reseau == 'AEP':
                 cols = [('regard', 'aep_qc_noeuds'), ('tabouret', 'aep_qc_compteurs'),
-                        ('__regards', 'ea_regards_cpt'), ('conduite', 'qc_conduites'),
+                        ('conduite', 'qc_conduites'),
                         ('branchement', 'qc_branchements'), ('__robinets', 'ea_robinets')]
                 for col, (_r, cle) in enumerate(cols):
                     lbl = QLabel(i18n.tr(cle))
@@ -176,7 +190,7 @@ class EtiquetteAffichageDialog(QDialog):
                     grid.addWidget(lbl, row, col + 1)
                 row += 1
             else:
-                cols = [(r, _ROLE_LABELS[r]) for r in _ROLES]
+                cols = [(r, _ROLE_LABELS[r]) for r in _ROLES_VIS]
             lbl = QLabel(f"<b><font color='{color}'>■ {reseau}</font></b>")
             grid.addWidget(lbl, row, 0)
             for col, (role, cle) in enumerate(cols):
@@ -185,10 +199,6 @@ class EtiquetteAffichageDialog(QDialog):
                     cb.setChecked(self._prefs.get('robinets', True))
                     cb.setToolTip(i18n.tr('ea_robinets_tip'))
                     self._robinets_check = cb
-                elif role == '__regards':
-                    cb.setChecked(self._prefs.get('regards_compteur', True))
-                    cb.setToolTip(i18n.tr('ea_regards_cpt_tip'))
-                    self._regards_check = cb
                 else:
                     cb.setChecked(self._prefs['visibility'][reseau][role])
                     cb.setToolTip(i18n.tr('ea_etiquettes_role', role=i18n.tr(cle), reseau=reseau))
@@ -213,7 +223,9 @@ class EtiquetteAffichageDialog(QDialog):
         tab_layout = QVBoxLayout(grp_fields)
 
         tabs = QTabWidget()
-        for role in _ROLES:
+        for role in _ROLES_VIS:
+            if role == 'piquage' and not any(r != 'AEP' for r in self._reseaux):
+                continue    # AEP seul : le piquage est le robinet de branchement
             tab = QWidget()
             vbox = QVBoxLayout(tab)
             vbox.setSpacing(4)
@@ -258,8 +270,6 @@ class EtiquetteAffichageDialog(QDialog):
             cb.setChecked(state)
         if self._robinets_check is not None:
             self._robinets_check.setChecked(state)
-        if self._regards_check is not None:
-            self._regards_check.setChecked(state)
 
     def _set_role_fields(self, role, state):
         for (r, f), cb in self._field_checks.items():
@@ -269,27 +279,29 @@ class EtiquetteAffichageDialog(QDialog):
     # ------------------------------------------------------------------ résultat
 
     def get_prefs(self):
+        visibility = {
+            reseau: {
+                role: (self._vis_checks[(reseau, role)].isChecked()
+                       if (reseau, role) in self._vis_checks
+                       else self._prefs['visibility'][reseau][role])
+                for role in _ROLES_VIS
+            }
+            for reseau in _RESEAUX
+        }
         return {
-            'visibility': {
-                reseau: {
-                    role: (self._vis_checks[(reseau, role)].isChecked()
-                           if (reseau, role) in self._vis_checks
-                           else self._prefs['visibility'][reseau][role])
-                    for role in _ROLES
-                }
-                for reseau in _RESEAUX
-            },
+            'visibility': visibility,
             'fields': {
                 role: {
-                    field: self._field_checks[(role, field)].isChecked()
+                    field: (self._field_checks[(role, field)].isChecked()
+                            if (role, field) in self._field_checks
+                            else self._prefs['fields'][role].get(field, True))
                     for field, _ in ROLE_FIELDS_AVAIL[role]
                 }
-                for role in _ROLES
+                for role in _ROLES_VIS
             },
             'robinets': (self._robinets_check.isChecked()
                          if self._robinets_check is not None
                          else self._prefs.get('robinets', True)),
-            'regards_compteur': (self._regards_check.isChecked()
-                                 if self._regards_check is not None
-                                 else self._prefs.get('regards_compteur', True)),
+            # Clé gardée pour les .bet : elle suit la case unique « Compteurs ».
+            'regards_compteur': visibility['AEP']['tabouret'],
         }

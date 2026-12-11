@@ -2151,18 +2151,254 @@ TR = {
     'qc_resume_cubature': {
         'fr': "Lit de pose {lit} m — largeurs tranchée : conduite EU {ceu} m, "
               "conduite EP {cep} m, branchement EU {beu} m, "
-              "branchement EP {bep} m",
+              "branchement EP {bep} m, conduite AEP {cae} m, "
+              "branchement AEP {bae} m",
         'en': "Bedding {lit} m — trench widths: wastewater pipe {ceu} m, "
               "stormwater pipe {cep} m, wastewater connection {beu} m, "
-              "stormwater connection {bep} m",
+              "stormwater connection {bep} m, water main {cae} m, "
+              "water connection {bae} m",
         'es': "Cama {lit} m — anchos de zanja: tubería EU {ceu} m, "
               "tubería EP {cep} m, acometida EU {beu} m, "
-              "acometida EP {bep} m",
+              "acometida EP {bep} m, tubería AEP {cae} m, "
+              "acometida AEP {bae} m",
         'pt': "Leito {lit} m — larguras de vala: conduta EU {ceu} m, "
-              "conduta EP {cep} m, ramal EU {beu} m, ramal EP {bep} m",
+              "conduta EP {cep} m, ramal EU {beu} m, ramal EP {bep} m, "
+              "conduta AEP {cae} m, ramal AEP {bae} m",
         'de': "Bettung {lit} m — Grabenbreiten: SW-Leitung {ceu} m, "
               "RW-Leitung {cep} m, SW-Anschluss {beu} m, "
+              "RW-Anschluss {bep} m, TW-Leitung {cae} m, "
+              "TW-Anschluss {bae} m",
+    },
+    # Parties du résumé quand l'AUTRE bloc est en mode fascicule
+    'qc_resume_larg_eu_ep': {
+        'fr': "conduite EU {ceu} m, conduite EP {cep} m, branchement EU "
+              "{beu} m, branchement EP {bep} m",
+        'en': "wastewater pipe {ceu} m, stormwater pipe {cep} m, wastewater "
+              "connection {beu} m, stormwater connection {bep} m",
+        'es': "tubería EU {ceu} m, tubería EP {cep} m, acometida EU {beu} m, "
+              "acometida EP {bep} m",
+        'pt': "conduta EU {ceu} m, conduta EP {cep} m, ramal EU {beu} m, "
+              "ramal EP {bep} m",
+        'de': "SW-Leitung {ceu} m, RW-Leitung {cep} m, SW-Anschluss {beu} m, "
               "RW-Anschluss {bep} m",
+    },
+    'qc_resume_larg_aep': {
+        'fr': "conduite AEP {cae} m, branchement AEP {bae} m",
+        'en': "water main {cae} m, water connection {bae} m",
+        'es': "tubería AEP {cae} m, acometida AEP {bae} m",
+        'pt': "conduta AEP {cae} m, ramal AEP {bae} m",
+        'de': "TW-Leitung {cae} m, TW-Anschluss {bae} m",
+    },
+    'qc_bloc_eu_ep': {
+        'fr': "EU / EP", 'en': "EU / EP", 'es': "EU / EP", 'pt': "EU / EP",
+        'de': "SW / RW",
+    },
+    'qc_bloc_aep': {
+        'fr': "AEP", 'en': "Water supply (AEP)", 'es': "AEP", 'pt': "AEP",
+        'de': "Trinkwasser (AEP)",
+    },
+    # Titre du bloc porté par le cadre : la case ne répète plus le réseau
+    'qc_largeur_auto_eu_ep': {
+        'fr': "Largeur selon le fascicule 70-I",
+        'en': "Width per fascicule 70-I",
+        'es': "Ancho según el fascículo 70-I",
+        'pt': "Largura segundo o fascículo 70-I",
+        'de': "Breite nach Fascicule 70-I",
+    },
+    'qc_largeur_auto_aep': {
+        'fr': "Largeur selon le fascicule 71",
+        'en': "Width per fascicule 71",
+        'es': "Ancho según el fascículo 71",
+        'pt': "Largura segundo o fascículo 71",
+        'de': "Breite nach Fascicule 71",
+    },
+    'qc_tab_info_tip': {
+        'fr': "Afficher le tableau théorique des largeurs de fouille",
+        'en': "Show the theoretical trench width table",
+        'es': "Mostrar la tabla teórica de anchos de zanja",
+        'pt': "Mostrar a tabela teórica das larguras de vala",
+        'de': "Theoretische Tabelle der Grabenbreiten anzeigen",
+    },
+    'qc_tab_titre_70': {
+        'fr': "Largeur minimale de tranchée — fascicule 70-I, tableau 11",
+        'en': "Minimum trench width — fascicule 70-I, table 11",
+        'es': "Ancho mínimo de zanja — fascículo 70-I, tabla 11",
+        'pt': "Largura mínima de vala — fascículo 70-I, tabela 11",
+        'de': "Mindestgrabenbreite — Fascicule 70-I, Tabelle 11",
+    },
+    'qc_tab_titre_71': {
+        'fr': "Largeur minimale de tranchée — fascicule 71, tableau 2",
+        'en': "Minimum trench width — fascicule 71, table 2",
+        'es': "Ancho mínimo de zanja — fascículo 71, tabla 2",
+        'pt': "Largura mínima de vala — fascículo 71, tabela 2",
+        'de': "Mindestgrabenbreite — Fascicule 71, Tabelle 2",
+    },
+    'qc_tab_version': {
+        'fr': "CCTG v4.01, mai 2021, § 6.7.4",
+        'en': "CCTG v4.01, May 2021, § 6.7.4",
+        'es': "CCTG v4.01, mayo de 2021, § 6.7.4",
+        'pt': "CCTG v4.01, maio de 2021, § 6.7.4",
+        'de': "CCTG v4.01, Mai 2021, § 6.7.4",
+    },
+    'qc_tab_col_dext': {
+        'fr': "Dext (mm)", 'en': "Dext (mm)", 'es': "Dext (mm)",
+        'pt': "Dext (mm)", 'de': "Dext (mm)",
+    },
+    'qc_tab_col_blinde': {
+        'fr': "Tranchée blindée, selon la profondeur",
+        'en': "Shored trench, by depth",
+        'es': "Zanja entibada, según la profundidad",
+        'pt': "Vala entivada, segundo a profundidade",
+        'de': "Verbauter Graben, nach Tiefe",
+    },
+    'qc_tab_non_blinde': {
+        'fr': "Tranchée non blindée", 'en': "Unshored trench",
+        'es': "Zanja sin entibar", 'pt': "Vala sem entivamento",
+        'de': "Unverbauter Graben",
+    },
+    'qc_tab_prof_lt': {
+        'fr': "< {a} m", 'en': "< {a} m", 'es': "< {a} m",
+        'pt': "< {a} m", 'de': "< {a} m",
+    },
+    'qc_tab_prof_entre': {
+        'fr': "{a} à < {b} m", 'en': "{a} to < {b} m", 'es': "{a} a < {b} m",
+        'pt': "{a} a < {b} m", 'de': "{a} bis < {b} m",
+    },
+    'qc_tab_prof_ge': {
+        'fr': "≥ {a} m", 'en': "≥ {a} m", 'es': "≥ {a} m",
+        'pt': "≥ {a} m", 'de': "≥ {a} m",
+    },
+    'qc_tab_dext_max': {
+        'fr': "jusqu'à {b}", 'en': "up to {b}", 'es': "hasta {b}",
+        'pt': "até {b}", 'de': "bis {b}",
+    },
+    'qc_tab_dext_entre': {
+        'fr': "> {a} à {b}", 'en': "> {a} to {b}", 'es': "> {a} a {b}",
+        'pt': "> {a} a {b}", 'de': "> {a} bis {b}",
+    },
+    'qc_tab_dext_min': {
+        'fr': "> {a}", 'en': "> {a}", 'es': "> {a}", 'pt': "> {a}", 'de': "> {a}",
+    },
+    'qc_tab_sans_objet': {
+        'fr': "sans objet", 'en': "not applicable", 'es': "sin objeto",
+        'pt': "sem objeto", 'de': "entfällt",
+    },
+    'qc_tab_cell': {
+        'fr': "Dext + {l}", 'en': "Dext + {l}", 'es': "Dext + {l}",
+        'pt': "Dext + {l}", 'de': "Dext + {l}",
+    },
+    'qc_tab_note1': {
+        'fr': "Largeur mesurée au fond de fouille, ENTRE BLINDAGES (en mm).",
+        'en': "Width measured at the bottom of the excavation, BETWEEN SHORING (in mm).",
+        'es': "Ancho medido en el fondo de la excavación, ENTRE ENTIBADOS (en mm).",
+        'pt': "Largura medida no fundo da escavação, ENTRE ENTIVAMENTOS (em mm).",
+        'de': "Breite an der Aushubsohle gemessen, ZWISCHEN DEN VERBAUPLATTEN (in mm).",
+    },
+    'qc_tab_note2': {
+        'fr': "Dext = diamètre extérieur du tuyau (fonte ductile : table NF EN 545 du plugin, selon le DN).",
+        'en': "Dext = outside diameter of the pipe (ductile iron: the plugin's NF EN 545 table, by DN).",
+        'es': "Dext = diámetro exterior del tubo (fundición dúctil: tabla NF EN 545 del plugin, según el DN).",
+        'pt': "Dext = diâmetro exterior do tubo (ferro fundido dúctil: tabela NF EN 545 do plugin, segundo o DN).",
+        'de': "Dext = Außendurchmesser des Rohrs (Gusseisen: NF-EN-545-Tabelle des Plugins, nach DN).",
+    },
+    'qc_tab_note3': {
+        'fr': "CanaPlan ajoute 2 × l'épaisseur du blindage (valeur réglée : {ep} m) "
+              "dès {h} m de profondeur moyenne ; le résultat est arrondi au cm supérieur.",
+        'en': "CanaPlan adds 2 × the shoring thickness (set value: {ep} m) "
+              "from {h} m average depth; the result is rounded up to the next cm.",
+        'es': "CanaPlan añade 2 × el espesor del entibado (valor fijado: {ep} m) "
+              "a partir de {h} m de profundidad media; el resultado se redondea al cm superior.",
+        'pt': "O CanaPlan acrescenta 2 × a espessura do entivamento (valor definido: {ep} m) "
+              "a partir de {h} m de profundidade média; o resultado é arredondado ao cm superior.",
+        'de': "CanaPlan addiert 2 × die Verbaudicke (eingestellter Wert: {ep} m) "
+              "ab {h} m mittlerer Tiefe; das Ergebnis wird auf den nächsten cm aufgerundet.",
+    },
+    'qc_ep_blindage': {
+        'fr': "Épaisseur du blindage (m) :",
+        'en': "Shoring thickness (m):",
+        'es': "Espesor del entibado (m):",
+        'pt': "Espessura do entivamento (m):",
+        'de': "Verbaudicke (m):",
+    },
+    'qc_largeur_auto_tip': {
+        'fr': "La largeur de chaque tronçon et branchement est calculée selon "
+              "le CCTG v4.01 (§ 6.7.4) : tableau 11 du fascicule 70-I en EU "
+              "et EP (gravitaire), tableau 2 du fascicule 71 en AEP (sous "
+              "pression), mêmes valeurs. Largeur = diamètre extérieur + "
+              "surlargeur selon la profondeur MOYENNE de fouille du tronçon. "
+              "Appliqué aussi aux branchements (interprétation : les "
+              "fascicules ne les citent pas). Les fascicules donnent la "
+              "largeur ENTRE BLINDAGES : la largeur d'excavation (celle des "
+              "volumes) = largeur entre blindages + 2 × épaisseur du "
+              "blindage, au-delà de 1,30 m de profondeur (tranchée blindée) ; "
+              "en dessous, pas d'ajout. Les largeurs saisies du réseau coché "
+              "ne sont alors plus utilisées.",
+        'en': "The width of each pipe and connection is computed per CCTG "
+              "v4.01 (§ 6.7.4): table 11 of fascicule 70-I for wastewater and "
+              "stormwater (gravity), table 2 of fascicule 71 for water supply "
+              "(pressure), same values. Width = outside diameter + extra "
+              "width depending on the AVERAGE excavation depth of the pipe. Also applied "
+              "to connections (interpretation: the fascicules do not mention "
+              "them). The fascicules give the width BETWEEN SHORING: the "
+              "excavation width (used for volumes) = width between shoring + "
+              "2 × shoring thickness, beyond 1.30 m depth (shored trench); "
+              "above that, nothing is added. The entered widths of the "
+              "ticked network are then ignored.",
+        'es': "El ancho de cada tramo y acometida se calcula según el CCTG "
+              "v4.01 (§ 6.7.4): tabla 11 del fascículo 70-I en EU y EP "
+              "(gravedad), tabla 2 del fascículo 71 en AEP (a presión), mismos "
+              "valores. Ancho = diámetro exterior + sobreancho según la "
+              "profundidad MEDIA de excavación del tramo. También se aplica a las "
+              "acometidas (interpretación: los fascículos no las citan). Los "
+              "fascículos dan el ancho ENTRE ENTIBADOS: el ancho de excavación "
+              "(el de los volúmenes) = ancho entre entibados + 2 × espesor del "
+              "entibado, a partir de 1,30 m de profundidad (zanja entibada); "
+              "por debajo, no se añade nada. Los anchos introducidos de la red "
+              "marcada ya no se usan.",
+        'pt': "A largura de cada troço e ramal é calculada segundo o CCTG "
+              "v4.01 (§ 6.7.4): tabela 11 do fascículo 70-I em EU e EP "
+              "(gravítico), tabela 2 do fascículo 71 em AEP (sob pressão), "
+              "mesmos valores. Largura = diâmetro exterior + sobrelargura "
+              "segundo a profundidade MÉDIA de escavação do troço. Também aplicada aos "
+              "ramais (interpretação: os fascículos não os citam). Os "
+              "fascículos dão a largura ENTRE ENTIVAMENTOS: a largura de "
+              "escavação (a dos volumes) = largura entre entivamentos + 2 × "
+              "espessura do entivamento, a partir de 1,30 m de profundidade "
+              "(vala entivada); abaixo, nada se acrescenta. As larguras "
+              "introduzidas da rede assinalada deixam de ser usadas.",
+        'de': "Die Breite jeder Leitung und jedes Anschlusses wird nach CCTG "
+              "v4.01 (§ 6.7.4) berechnet: Tabelle 11 des Fascicule 70-I für "
+              "SW und RW (Freispiegel), Tabelle 2 des Fascicule 71 für "
+              "Trinkwasser (Druckleitung), gleiche Werte. Breite = "
+              "Außendurchmesser + Zuschlag nach MITTLERER Aushubtiefe des Abschnitts. Auch "
+              "auf Anschlüsse angewandt (Auslegung: die Fascicules nennen sie "
+              "nicht). Die Fascicules geben die Breite ZWISCHEN DEN "
+              "VERBAUPLATTEN an: die Aushubbreite (für die Massen) = Breite "
+              "zwischen den Verbauplatten + 2 × Verbaudicke, ab 1,30 m Tiefe "
+              "(verbauter Graben); darunter wird nichts addiert. Die "
+              "eingegebenen Breiten des angekreuzten Netzes werden dann "
+              "nicht verwendet.",
+    },
+    'rap_par_larg_auto_aep': {
+        'fr': "Largeur AEP : auto fascicule 71 (blindage {ep} m)",
+        'en': "Water supply width: auto fascicule 71 (shoring {ep} m)",
+        'es': "Ancho AEP: auto fascículo 71 (entibado {ep} m)",
+        'pt': "Largura AEP: auto fascículo 71 (entivamento {ep} m)",
+        'de': "Breite Trinkwasser: auto Fascicule 71 (Verbau {ep} m)",
+    },
+    'rap_par_larg_auto': {
+        'fr': "Largeur EU/EP : auto fascicule 70-I (blindage {ep} m)",
+        'en': "EU/EP width: auto fascicule 70-I (shoring {ep} m)",
+        'es': "Ancho EU/EP: auto fascículo 70-I (entibado {ep} m)",
+        'pt': "Largura EU/EP: auto fascículo 70-I (entivamento {ep} m)",
+        'de': "Breite SW/RW: auto Fascicule 70-I (Verbau {ep} m)",
+    },
+    'qc_resume_cubature_auto': {
+        'fr': "Lit de pose {lit} m — {details}",
+        'en': "Bedding {lit} m — {details}",
+        'es': "Cama {lit} m — {details}",
+        'pt': "Leito {lit} m — {details}",
+        'de': "Bettung {lit} m — {details}",
     },
     'qc_resume_remblai': {
         'fr': "Lit {lit}, enrobage {enr} ({ep_enr} m), remblai {rem}{extra}",
@@ -2180,6 +2416,81 @@ TR = {
         'fr': "Cubature tranchées", 'en': "Trench volumes",
         'es': "Cubicación de zanjas", 'pt': "Cubagem de valas",
         'de': "Grabenmassen",
+    },
+    'msg_cubature_aucun_reseau': {
+        'fr': "Aucun réseau (EU, EP ou AEP) dans le projet : rien à cuber.",
+        'en': "No network (foul, storm or water supply) in the project: "
+              "nothing to compute.",
+        'es': "Ninguna red (saneamiento, pluviales o agua potable) en el "
+              "proyecto: nada que cubicar.",
+        'pt': "Nenhuma rede (esgoto, pluviais ou água) no projeto: nada a "
+              "cubar.",
+        'de': "Kein Netz (Schmutzwasser, Regenwasser oder Trinkwasser) im "
+              "Projekt: nichts zu berechnen.",
+    },
+    'api_cubature_cle_inconnue': {
+        'fr': "Clé de cubature inconnue : {nom} (attendues : {attendues}).",
+        'en': "Unknown cubature key: {nom} (expected: {attendues}).",
+        'es': "Clave de cubicación desconocida: {nom} (esperadas: "
+              "{attendues}).",
+        'pt': "Chave de cubagem desconhecida: {nom} (esperadas: "
+              "{attendues}).",
+        'de': "Unbekannter Massenschlüssel: {nom} (erwartet: {attendues}).",
+    },
+    'api_cubature_valeur_invalide': {
+        'fr': "Valeur invalide pour {nom} : {val!r} ({attendu}).",
+        'en': "Invalid value for {nom}: {val!r} ({attendu}).",
+        'es': "Valor no válido para {nom}: {val!r} ({attendu}).",
+        'pt': "Valor inválido para {nom}: {val!r} ({attendu}).",
+        'de': "Ungültiger Wert für {nom}: {val!r} ({attendu}).",
+    },
+    'cfg_cub_defaut_poste': {
+        'fr': "Utiliser aussi comme réglages par défaut pour les nouveaux "
+              "projets (cubature et remblai)",
+        'en': "Also use as default settings for new projects (quantities "
+              "and backfill)",
+        'es': "Usar también como ajustes por defecto para los proyectos "
+              "nuevos (cubicación y relleno)",
+        'pt': "Usar também como definições predefinidas para os novos "
+              "projetos (cubagem e aterro)",
+        'de': "Auch als Standardeinstellungen für neue Projekte verwenden "
+              "(Massen und Verfüllung)",
+    },
+    'cfg_cub_defaut_poste_tip': {
+        'fr': "Les réglages de cubature et de remblai sont ceux du projet "
+              "ouvert (enregistrés dans le .bet). Cochez pour les copier aussi "
+              "dans les réglages du poste, qui servent de départ aux "
+              "projets suivants.",
+        'en': "Quantity and backfill settings belong to the open project "
+              "(saved in the .bet file). Tick to copy them to this "
+              "computer's settings too, which are the starting point of "
+              "later projects.",
+        'es': "Los ajustes de cubicación y de relleno son los del proyecto "
+              "abierto (guardados en el .bet). Marque para copiarlos también "
+              "a los ajustes del equipo, que son el punto de partida de los "
+              "proyectos siguientes.",
+        'pt': "As definições de cubagem e de aterro são as do projeto aberto "
+              "(guardadas no .bet). Marque para as copiar também para as "
+              "definições do posto, que servem de base aos projetos "
+              "seguintes.",
+        'de': "Massen- und Verfüllungseinstellungen gehören zum geöffneten "
+              "Projekt (in der .bet-Datei gespeichert). Ankreuzen, um sie "
+              "auch in die Einstellungen dieses Rechners zu kopieren, die "
+              "als Ausgangswerte für spätere Projekte dienen.",
+    },
+    'cub_source_projet': {
+        'fr': "Réglages du projet",
+        'en': "Project settings",
+        'es': "Ajustes del proyecto",
+        'pt': "Definições do projeto",
+        'de': "Projekteinstellungen",
+    },
+    'cub_source_poste': {
+        'fr': "Réglages du poste",
+        'en': "Computer settings",
+        'es': "Ajustes del equipo",
+        'pt': "Definições do posto",
+        'de': "Einstellungen des Rechners",
     },
     'msg_aucun_element': {
         'fr': "Aucun élément trouvé dans le périmètre sélectionné.",
@@ -3822,6 +4133,14 @@ TR = {
         'fr': "Prof. moy.", 'en': "Avg. depth", 'es': "Prof. media",
         'pt': "Prof. média", 'de': "Mittl. Tiefe",
     },
+    'rap_prof_min': {
+        'fr': "Prof. mini", 'en': "Min. depth", 'es': "Prof. mín.",
+        'pt': "Prof. mín.", 'de': "Min. Tiefe",
+    },
+    'rap_prof_max': {
+        'fr': "Prof. maxi", 'en': "Max. depth", 'es': "Prof. máx.",
+        'pt': "Prof. máx.", 'de': "Max. Tiefe",
+    },
     'rap_larg': {
         'fr': "Larg.", 'en': "Width", 'es': "Ancho", 'pt': "Larg.",
         'de': "Breite",
@@ -3834,6 +4153,16 @@ TR = {
         'fr': "Prof. moy. (m)", 'en': "Avg. depth (m)",
         'es': "Prof. media (m)", 'pt': "Prof. média (m)",
         'de': "Mittl. Tiefe (m)",
+    },
+    'col_profondeur_min': {
+        'fr': "Prof. mini (m)", 'en': "Min. depth (m)",
+        'es': "Prof. mín. (m)", 'pt': "Prof. mín. (m)",
+        'de': "Min. Tiefe (m)",
+    },
+    'col_profondeur_max': {
+        'fr': "Prof. maxi (m)", 'en': "Max. depth (m)",
+        'es': "Prof. máx. (m)", 'pt': "Prof. máx. (m)",
+        'de': "Max. Tiefe (m)",
     },
     'col_largeur': {
         'fr': "Largeur (m)", 'en': "Width (m)", 'es': "Ancho (m)",
@@ -3921,6 +4250,21 @@ TR = {
         'fr': "Vol. remblai (m³)", 'en': "Backfill vol. (m³)",
         'es': "Vol. relleno (m³)", 'pt': "Vol. aterro (m³)",
         'de': "Verfüllvol. (m³)",
+    },
+    # Récapitulatif : lignes dont le remblai est inconnu ou borné à 0
+    'cb_note_remblai_diametre': {
+        'fr': "{n} ligne(s) sans diamètre : remblai non calculé, exclu du total de remblai.",
+        'en': "{n} line(s) without diameter: backfill not calculated, excluded from the backfill total.",
+        'es': "{n} línea(s) sin diámetro: relleno no calculado, excluido del total de relleno.",
+        'pt': "{n} linha(s) sem diâmetro: aterro não calculado, excluído do total de aterro.",
+        'de': "{n} Zeile(n) ohne Durchmesser: Verfüllung nicht berechnet, nicht in der Verfüllsumme enthalten.",
+    },
+    'cb_note_remblai_etroite': {
+        'fr': "{n} ligne(s) avec tranchée trop étroite ou trop peu profonde pour le lit, l'enrobage et la conduite : remblai ramené à 0, données à vérifier.",
+        'en': "{n} line(s) with a trench too narrow or too shallow for bedding, surround and pipe: backfill set to 0, check the data.",
+        'es': "{n} línea(s) con zanja demasiado estrecha o poco profunda para la cama, el recubrimiento y la tubería: relleno fijado en 0, revise los datos.",
+        'pt': "{n} linha(s) com vala demasiado estreita ou pouco profunda para o leito, o envolvimento e a tubagem: aterro fixado em 0, verifique os dados.",
+        'de': "{n} Zeile(n) mit zu schmalem oder zu flachem Graben für Bettung, Ummantelung und Rohr: Verfüllung auf 0 gesetzt, Daten prüfen.",
     },
     # Ligne des paramètres de calcul, en tête des rapports
     'rap_par_ch_inf': {
@@ -5252,15 +5596,36 @@ TR = {
     },
     'ot_aide_branchement': {
         'fr': "Cliquer sur une conduite pour piquer, puis tracer jusqu'à un "
-              "ouvrage  ·  Clic droit : terminer  ·  Échap : annuler",
+              "ouvrage  ·  Clic droit : terminer  ·  Échap : annuler  ·  "
+              "L : non raccordé",
         'en': "Click a pipe to tap into it, then draw to a structure  ·  "
-              "Right-click: finish  ·  Esc: cancel",
+              "Right-click: finish  ·  Esc: cancel  ·  L: unconnected",
         'es': "Haga clic en una tubería para conectar, luego trace hasta una "
-              "obra  ·  Clic derecho: terminar  ·  Esc: cancelar",
+              "obra  ·  Clic derecho: terminar  ·  Esc: cancelar  ·  "
+              "L: sin conexión",
         'pt': "Clique numa conduta para ligar, depois trace até uma estrutura  "
-              "·  Clique direito: terminar  ·  Esc: cancelar",
+              "·  Clique direito: terminar  ·  Esc: cancelar  ·  L: sem ligação",
         'de': "Auf eine Leitung klicken zum Anbohren, dann bis zu einem Bauwerk "
-              "zeichnen  ·  Rechtsklick: beenden  ·  Esc: abbrechen",
+              "zeichnen  ·  Rechtsklick: beenden  ·  Esc: abbrechen  ·  "
+              "L: nicht angeschlossen",
+    },
+    'ot_aide_branchement_libre': {
+        'fr': "Branchement NON RACCORDÉ : cliquer où il commence (hors "
+              "conduite), puis tracer jusqu'à un ouvrage  ·  Clic droit : "
+              "terminer  ·  Échap : annuler  ·  L : revenir au piquage",
+        'en': "UNCONNECTED service line: click where it starts (off any pipe), "
+              "then draw to a structure  ·  Right-click: finish  ·  Esc: "
+              "cancel  ·  L: back to tapping",
+        'es': "Acometida SIN CONEXIÓN: haga clic donde empieza (fuera de toda "
+              "tubería), luego trace hasta una obra  ·  Clic derecho: "
+              "terminar  ·  Esc: cancelar  ·  L: volver a conectar",
+        'pt': "Ramal SEM LIGAÇÃO: clique onde começa (fora de qualquer "
+              "conduta), depois trace até uma estrutura  ·  Clique direito: "
+              "terminar  ·  Esc: cancelar  ·  L: voltar à ligação",
+        'de': "NICHT ANGESCHLOSSENER Anschluss: klicken, wo er beginnt (abseits "
+              "jeder Leitung), dann bis zu einem Bauwerk zeichnen  ·  "
+              "Rechtsklick: beenden  ·  Esc: abbrechen  ·  L: zurück zum "
+              "Anbohren",
     },
     'ot_premier_point': {
         'fr': "Le premier point doit être sur une conduite ou un regard {reseau}.",
@@ -5374,6 +5739,25 @@ TR = {
         'es': "¿Eliminar la etiqueta de «{nom}»?",
         'pt': "Eliminar o rótulo de «{nom}»?",
         'de': "Beschriftung von „{nom}“ löschen?",
+    },
+    'ot_fusion_conduites': {
+        'fr': "{nb} regard(s) supprimé(s) : les deux conduites reliées ont été fusionnées, le réseau reste continu.",
+        'en': "{nb} manhole(s) deleted: the two connected pipes were merged, the network stays continuous.",
+        'es': "{nb} pozo(s) eliminado(s): las dos tuberías conectadas se han fusionado, la red sigue continua.",
+        'pt': "{nb} caixa(s) eliminada(s): as duas condutas ligadas foram fundidas, a rede continua contínua.",
+        'de': "{nb} Schacht/Schächte gelöscht: die zwei angeschlossenen Leitungen wurden verschmolzen, das Netz bleibt durchgängig.",
+    },
+    'ot_reseau_ouvert': {
+        'fr': "Attention : {nb} conduite(s) ne se terminent plus sur un ouvrage. Le réseau est ouvert : "
+              "le profil en long ne trouvera pas de chaîne tant que l'ouvrage n'est pas remis ou la conduite reconnectée.",
+        'en': "Warning: {nb} pipe(s) no longer end on a structure. The network is open: "
+              "the longitudinal profile will find no path until the structure is restored or the pipe reconnected.",
+        'es': "Atención: {nb} tubería(s) ya no terminan en una obra. La red está abierta: "
+              "el perfil longitudinal no hallará cadena hasta restituir la obra o reconectar la tubería.",
+        'pt': "Atenção: {nb} conduta(s) já não terminam numa obra. A rede está aberta: "
+              "o perfil longitudinal não encontrará cadeia até repor a obra ou religar a conduta.",
+        'de': "Achtung: {nb} Leitung(en) enden nicht mehr an einem Bauwerk. Das Netz ist offen: "
+              "das Längsprofil findet keinen Pfad, bis das Bauwerk wiederhergestellt oder die Leitung neu angeschlossen ist.",
     },
     'ot_suppr_simple': {
         'fr': "Supprimer ce {type} ?", 'en': "Delete this {type}?",
@@ -5819,6 +6203,47 @@ TR = {
         'pt': "Parâmetros de cubagem de valas",
         'de': "Parameter der Grabenmassen",
     },
+    'qc_selon_fascicule': {
+        'fr': "selon fascicule {fasc}", 'en': "per fascicule {fasc}",
+        'es': "según fascículo {fasc}", 'pt': "segundo fascículo {fasc}",
+        'de': "nach Fascicule {fasc}",
+    },
+    'qc_selon_fascicule_blindage': {
+        'fr': "selon fascicule {fasc}, blindage {ep} m",
+        'en': "per fascicule {fasc}, shoring {ep} m",
+        'es': "según fascículo {fasc}, entibado {ep} m",
+        'pt': "segundo fascículo {fasc}, entivamento {ep} m",
+        'de': "nach Fascicule {fasc}, Verbau {ep} m",
+    },
+    'dt_ecart_fascicule': {
+        'fr': "Écarts déduits du fascicule {fasc} : tranchée {larg} m "
+              "(blindage {ep} m)",
+        'en': "Clearances derived from fascicule {fasc}: trench {larg} m "
+              "(shoring {ep} m)",
+        'es': "Holguras deducidas del fascículo {fasc}: zanja {larg} m "
+              "(entibado {ep} m)",
+        'pt': "Folgas deduzidas do fascículo {fasc}: vala {larg} m "
+              "(entivamento {ep} m)",
+        'de': "Abstände aus Fascicule {fasc} abgeleitet: Graben {larg} m "
+              "(Verbau {ep} m)",
+    },
+    'dt_ecart_fascicule_tip': {
+        'fr': "Valeur calculée selon le fascicule, non modifiable. Pour "
+              "saisir les écarts, décochez la largeur automatique dans la "
+              "configuration de cubature.",
+        'en': "Value computed from the fascicule, not editable. To enter the "
+              "clearances, untick automatic width in the quantity "
+              "take-off settings.",
+        'es': "Valor calculado según el fascículo, no modificable. Para "
+              "introducir las holguras, desmarque el ancho automático en la "
+              "configuración de cubicación.",
+        'pt': "Valor calculado segundo o fascículo, não modificável. Para "
+              "introduzir as folgas, desmarque a largura automática na "
+              "configuração de cubicagem.",
+        'de': "Aus dem Fascicule berechneter Wert, nicht änderbar. Um die "
+              "Abstände einzugeben, die automatische Breite in den "
+              "Mengenermittlungs-Einstellungen abwählen.",
+    },
     'qc_apercu_largeur': {
         'fr': "Aperçu de la largeur", 'en': "Width preview",
         'es': "Vista previa del ancho", 'pt': "Pré-visualização da largura",
@@ -6101,6 +6526,41 @@ TR = {
         'fr': "{role} – auto", 'en': "{role} – automatic",
         'es': "{role} – automática", 'pt': "{role} – automática",
         'de': "{role} – automatisch",
+    },
+    # Piquages (point de départ des branchements EU/EP)
+    'et_regle_piquage': {
+        'fr': "Piquage", 'en': "Tap-in point", 'es': "Punto de conexión",
+        'pt': "Ponto de ligação", 'de': "Anschlusspunkt",
+    },
+    'ea_piquages': {
+        'fr': "Piquages", 'en': "Tap-in points", 'es': "Conexiones",
+        'pt': "Ligações", 'de': "Anschlusspunkte",
+    },
+    'col_piquage_num': {
+        'fr': "N° de piquage", 'en': "Tap-in number", 'es': "Nº de conexión",
+        'pt': "Nº de ligação", 'de': "Anschlussnummer",
+    },
+    'ot_lbl_piquages': {
+        'fr': "Numéroter les piquages", 'en': "Number the tap-in points",
+        'es': "Numerar las conexiones", 'pt': "Numerar as ligações",
+        'de': "Anschlusspunkte nummerieren",
+    },
+    'ot_lbl_prefixe_piquages': {
+        'fr': "Préfixe piquages :", 'en': "Tap-in prefix:",
+        'es': "Prefijo de conexiones:", 'pt': "Prefixo das ligações:",
+        'de': "Anschlusspunkt-Präfix:",
+    },
+    'ot_lbl_depart_piquages': {
+        'fr': "N° de départ piquages :", 'en': "Tap-in start number:",
+        'es': "Nº inicial de conexiones:", 'pt': "Nº inicial das ligações:",
+        'de': "Startnummer Anschlusspunkte:",
+    },
+    'ot_renum_piquages': {
+        'fr': "{nb} piquage(s) numéroté(s) : {debut} → {fin}",
+        'en': "{nb} tap-in point(s) numbered: {debut} → {fin}",
+        'es': "{nb} conexión(es) numerada(s): {debut} → {fin}",
+        'pt': "{nb} ligação(ões) numerada(s): {debut} → {fin}",
+        'de': "{nb} Anschlusspunkt(e) nummeriert: {debut} → {fin}",
     },
     'et_regle_epinglee': {
         'fr': "{role} – épinglée", 'en': "{role} – pinned",
@@ -7215,8 +7675,20 @@ TR = {
 from .i18n_aep import TR_AEP as _TR_AEP  # noqa: E402
 TR.update(_TR_AEP)
 
+# Équipements EP (grilles, avaloirs, caniveaux).
+from .i18n_ep import TR_EP as _TR_EP  # noqa: E402
+TR.update(_TR_EP)
+
 from .i18n_magic import TR_MAGIC as _TR_MAGIC  # noqa: E402
 TR.update(_TR_MAGIC)
 
 from .i18n_schemaep import TR_SCHEMAEP as _TR_SCHEMAEP  # noqa: E402
 TR.update(_TR_SCHEMAEP)
+
+# Croisements entre réseaux : traductions dans leur propre fichier.
+from .i18n_croisements import TR_CROISEMENTS as _TR_CROISEMENTS  # noqa: E402
+TR.update(_TR_CROISEMENTS)
+
+# Coupe type de tranchée (fenêtre ⓘ) : traductions dans leur propre fichier.
+from .i18n_tranchee import TR_TRANCHEE as _TR_TRANCHEE  # noqa: E402
+TR.update(_TR_TRANCHEE)

@@ -177,6 +177,12 @@ class ReseauAssainissementPlugin(QObject):
             self.run_profil_groupe,
             checkable=True
         )
+        self.action_dict['croisements'] = self._add_action(
+            "profil.svg",
+            "Croisements entre réseaux",
+            self.run_croisements,
+            checkable=False
+        )
         self.action_dict['coupe_transversale'] = self._add_action(
             "profil.svg",
             "Coupe transversale des tranchées",
@@ -382,7 +388,7 @@ class ReseauAssainissementPlugin(QObject):
             ('grp_ep', ['conduite_ep', 'branchement_ep', 'profil_ep', 'coupe_ep', 'renommer_ep']),
             ('grp_aep', ['conduite_aep', 'branchement_aep', 'appareil_aep', 'profil_aep', 'coupe_aep', 'renommer_aep', 'schemaep']),
             ('grp_etiquettes', ['creer_etiquettes', 'afficher_etiquettes', 'taille_etiquettes', 'forcer_etiquettes', 'affichage_etiquettes', 'annotation']),
-            ('grp_sorties', ['imprimer', 'profil_groupe', 'coupe_transversale', 'cubature', 'coupe_tranchee_composee', 'export_stareau', 'transfert_canatopo']),
+            ('grp_sorties', ['imprimer', 'profil_groupe', 'croisements', 'coupe_transversale', 'cubature', 'coupe_tranchee_composee', 'export_stareau', 'transfert_canatopo']),
             ('grp_fond', ['fond_projet']),
         ]
         self.submenus = []
@@ -606,7 +612,10 @@ class ReseauAssainissementPlugin(QObject):
 
     def _cleanup_tools(self):
         """Nettoie tous les rubber bands des outils actifs."""
-        for tool in self.tools.values():
+        # Copie : deactivate() peut retirer un outil de self.tools (Magic Box
+        # actif au déchargement) et l'itération directe levait
+        # « dictionary changed size during iteration ».
+        for tool in list(self.tools.values()):
             if tool is not None:
                 tool.deactivate()
         self.tools.clear()
@@ -859,8 +868,17 @@ class ReseauAssainissementPlugin(QObject):
         if not defn:
             return []
         champs = list(defn['fields'])
+        if role == 'branchement' and reseau in ('EU', 'EP'):
+            # N° de piquage (P01…) : le piquage n'a pas d'objet, son numéro
+            # vit sur le branchement. Ajouté aux couches existantes par
+            # _ensure_fields. En AEP, le robinet de branchement en tient lieu.
+            champs.append(('piquage', QMetaType.Type.QString, 'N° piquage'))
         if R.est_aep(reseau):
             for nom, type_nom, alias in R.CHAMPS_AEP.get(role, []):
+                champs.append((nom, getattr(QMetaType.Type, type_nom), alias))
+        elif reseau == 'EP':
+            # Équipements EP (grille, avaloir…) : champ `type` du regard seul.
+            for nom, type_nom, alias in R.CHAMPS_EP.get(role, []):
                 champs.append((nom, getattr(QMetaType.Type, type_nom), alias))
         return champs
 
@@ -917,6 +935,21 @@ class ReseauAssainissementPlugin(QObject):
         """Applique la symbologie selon le role et le reseau."""
         color = self.COLORS[reseau]
 
+        if reseau == 'EP' and role == 'regard':
+            # Migration douce : une couche regard_EP d'un ancien .bet n'a pas
+            # le champ `type` que les règles de rendu lisent. Toutes les voies
+            # de chargement et de création passent par ici.
+            if layer.fields().indexOf('type') < 0:
+                try:
+                    self._ensure_fields(layer, role, reseau)
+                except Exception as _err:
+                    errlog.ignored(_err, "main._apply_style:champ_type_ep",
+                                   level=Qgis.MessageLevel.Warning)
+            if layer.fields().indexOf('type') >= 0:
+                from .tools.style_ep import appliquer_style_regard_ep
+                appliquer_style_regard_ep(layer, color)
+                return
+
         if R.est_aep(reseau) and role in ('regard', 'tabouret'):
             from .tools.style_aep import appliquer_style_aep
             appliquer_style_aep(layer, role, color)
@@ -955,6 +988,11 @@ class ReseauAssainissementPlugin(QObject):
 
         renderer = QgsSingleSymbolRenderer(symbol)
         layer.setRenderer(renderer)
+        if role == 'branchement':
+            # Petit cercle creux au départ des branchements non raccordés
+            # (invisible pour les autres : activé par le champ `sens`).
+            from .tools.branchement_libre import appliquer_marque
+            appliquer_marque(layer, color)
         layer.triggerRepaint()
 
     # --- Méthodes pour les outils ---
@@ -1071,6 +1109,45 @@ class ReseauAssainissementPlugin(QObject):
         from .tools.profil_groupe_tool import ProfilGroupeTool
         self._run_tool_dual(checked, "profil_groupe", ProfilGroupeTool, needs_iface=True)
 
+    def calculer_croisements(self, seuil=0.20, meme_reseau=False, tiers=False,
+                             paroi=0.0, reseaux=None, carte=True):
+        """Croisements entre réseaux (liste de dicts, voir tools/croisements).
+
+        Seuls les réseaux dont les couches existent sont lus : `_get_couches`
+        créerait sinon des couches vides, et un groupe AEP, au simple calcul.
+        `carte` : remplace la couche mémoire « Croisements réseaux ».
+        """
+        from .tools import croisements as CX
+        jeux = []
+        for r in (reseaux or R.RESEAUX):
+            couches = self._couches_si_presentes(r)
+            if couches:
+                jeux.append((r, couches))
+        res = CX.calculer_croisements(
+            jeux, seuil=seuil, meme_reseau=meme_reseau, epaisseur_paroi=paroi,
+            tiers=CX.couches_tiers() if tiers else None)
+        if carte:
+            from .tools import territoire
+            crs = jeux[0][1]['conduite'].crs() if jeux else territoire.crs_projet()
+            CX.remplacer_couche(res, crs)
+        return res
+
+    def run_croisements(self):
+        """Ouvre la fenêtre des croisements (tableau + couche carte)."""
+        from .gui.croisements_dialog import CroisementsDialog
+        ancien = getattr(self, '_croisements_dialog', None)
+        if ancien is not None:
+            try:
+                ancien.close()
+            except (RuntimeError, AttributeError) as _err:
+                errlog.ignored(_err, "main.run_croisements: fermeture fenêtre précédente")
+        dlg = CroisementsDialog(
+            lambda seuil, meme, tiers, paroi:
+                self.calculer_croisements(seuil, meme, tiers, paroi),
+            self.iface.mapCanvas(), self.iface.mainWindow())
+        self._croisements_dialog = dlg
+        dlg.show()
+
     def run_coupe_transversale(self, checked):
         from .tools.coupe_transversale_tool import CoupeTransversaleTool
         self._run_tool_dual(checked, "coupe_transversale", CoupeTransversaleTool, needs_iface=True)
@@ -1100,15 +1177,24 @@ class ReseauAssainissementPlugin(QObject):
         config = get_cubature_config()
 
         if opts['bfs'] or opts['axe']:
-            couches_eu = self._get_couches("EU")
-            couches_ep = self._get_couches("EP")
-            if not couches_eu or not couches_ep:
+            # Seuls les réseaux déjà présents comptent : _get_couches crée des
+            # couches vides à la demande, ce qui ajoutait des groupes EU et EP
+            # fantômes à un projet AEP seul (et le test « not couches »
+            # ne pouvait jamais échouer, il restait muet).
+            couches_eu = self._couches_si_presentes("EU")
+            couches_ep = self._couches_si_presentes("EP")
+            couches_aep = self._couches_si_presentes("AEP")
+            if not (couches_eu or couches_ep or couches_aep):
                 self.action_dict[key].setChecked(False)
+                from qgis.PyQt.QtWidgets import QMessageBox
+                QMessageBox.information(
+                    None, i18n.tr('msg_cubature_titre'),
+                    i18n.tr('msg_cubature_aucun_reseau'))
                 return
             from .tools.cubature_tool import CubatureTool
             tool = CubatureTool(self.iface.mapCanvas(), self.iface,
                                 couches_eu, couches_ep, opts,
-                                couches_aep=self._couches_si_presentes("AEP"))
+                                couches_aep=couches_aep)
             self._activate_tool(key, tool)
         else:
             # Calcul direct sans outil carte
@@ -1190,6 +1276,11 @@ class ReseauAssainissementPlugin(QObject):
                                       full.get('robinets'), full.get('regards_compteur'))
             if full.get('fields'):
                 apply_label_fields(self, full['fields'])
+        else:
+            # Aucune préférence mémorisée : toutes les couches viennent d'être
+            # rallumées, les filtres AEP du projet doivent suivre.
+            from .gui.etiquettes import reinitialiser_filtres_aep
+            reinitialiser_filtres_aep()
 
         toggle = self.action_dict.get('afficher_etiquettes')
         if toggle is not None:
@@ -1210,7 +1301,7 @@ class ReseauAssainissementPlugin(QObject):
         prefs['regards_compteur'] = get_etiquettes_regards_compteur()
         # Synchronise la visibilité courante réelle
         for reseau in self.reseaux_actifs():
-            for role in ('regard', 'tabouret', 'conduite', 'branchement'):
+            for role in ('regard', 'tabouret', 'conduite', 'branchement', 'piquage'):
                 prefs['visibility'].setdefault(reseau, {})[role] = \
                     current_vis.get(reseau, {}).get(role, True)
 
@@ -1268,16 +1359,24 @@ class ReseauAssainissementPlugin(QObject):
     def toggle_affichage_etiquettes(self, checked):
         """Affiche ou masque les etiquettes ; recalcule les pentes dans tous les cas."""
         from .tools.calc_pentes import recalc_pentes
+        if checked:
+            # Tout réafficher, compteurs, regards de comptage et robinets AEP
+            # compris : leurs filtres de projet restaient sinon à 0.
+            from .gui.etiquettes import reinitialiser_filtres_aep
+            reinitialiser_filtres_aep()
         for reseau in self.reseaux_actifs():
             couches = self._get_couches(reseau)
             recalc_pentes(couches['conduite'], couches['regard'],
                           branchement_layer=couches['branchement'],
                           tabouret_layer=couches['tabouret'])
-            from .gui.etiquettes import definir_visibilite
+            from .gui.etiquettes import definir_visibilite, definir_visibilite_piquages
             for role in ("regard", "tabouret", "conduite", "branchement"):
                 layer = couches[role]
                 self._apply_style(layer, role, reseau)
                 definir_visibilite(layer, role, checked)
+            # Les piquages ont leur propre case : le bouton général les suit.
+            if reseau in ('EU', 'EP'):
+                definir_visibilite_piquages(reseau, checked)
 
     def run_fond_projet(self, options=None):
         """Ajoute le fond de projet (OSM, Ortho, BAN, Noms de rue, PCI).

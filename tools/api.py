@@ -1205,6 +1205,53 @@ def _arrivee_branchement(pa, axe, s, bati, parcelles, distance_max):
     return pt, False
 
 
+def tracer_branchement_libre(reseau, points, cote_piquage=None, diametre=None,
+                             materiau=None):
+    """Trace un branchement NON RACCORDÉ : sans piquage sur une conduite.
+
+    Pour représenter un branchement ou une antenne quand on ne connaît pas
+    fiablement le réseau existant. `points` : au moins deux points (QgsPointXY
+    ou [x, y]) ; le premier est le départ, le dernier reçoit le tabouret
+    (EU/EP) ou le terminal (AEP). Comme au tracé à la main : `id_conduite` et
+    `pk_debut` restent NULL, `sens` porte la marque « libre -> ouvrage », aucun
+    robinet n'est posé en AEP.
+
+    `cote_piquage` : cote de fil d'eau au départ (m NGF), facultative ; sans
+    elle la cubature retient la profondeur du tabouret sur toute la longueur.
+    `diametre` et `materiau` ne valent que pour ce tracé, comme ailleurs.
+
+    Rien ne le raccorde ensuite, même si une conduite passe sous son départ.
+    Pour le raccorder : outil Déplacer, piquage glissé sur la conduite.
+    """
+    from .draw_branchement_tool import DrawBranchementTool
+    pts = [p if isinstance(p, QgsPointXY) else QgsPointXY(p[0], p[1])
+           for p in (points or [])]
+    if len(pts) < 2:
+        raise RuntimeError("Il faut au moins deux points.")
+    jeu = _couches(reseau)
+    _cadrer(pts)
+    avant = jeu["branchement"].featureCount()
+    with _defauts_temporaires("branchement_%s" % reseau.lower(),
+                              diametre=diametre, materiau=materiau) as pose:
+        with sans_fenetre() as sf, _edition_groupee(jeu["tabouret"],
+                                                    jeu["branchement"]) as ed:
+            outil = DrawBranchementTool(_iface().mapCanvas(), reseau, jeu,
+                                        tol_m=TOL_SNAP_M, differer_ecriture=True)
+            outil.libre_depart = True
+            outil.cote_libre = None if cote_piquage is None else float(cote_piquage)
+            outil.snapped_points = list(pts)
+            outil.points = list(pts)
+            outil._finish()
+    if ed.erreurs:
+        raise RuntimeError("Trace non enregistre : %s" % " | ".join(ed.erreurs))
+    if jeu["branchement"].featureCount() <= avant:
+        raise RuntimeError("Branchement non créé (refus topologique).")
+    f = max(jeu["branchement"].getFeatures(), key=lambda x: x.id())
+    return {"id": f.id(), "longueur": round(f.geometry().length(), 2),
+            "cote_piquage": cote_piquage, "diametre": pose.get("diametre"),
+            "materiau": pose.get("materiau"), "messages": sf.messages}
+
+
 def creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati",
                        vider=False, diametre=None, materiau=None,
                        couche_parcelles="PCI - Parcelles", front_min=1.0,
@@ -1685,8 +1732,14 @@ def extremites(reseau, pres_de=None, portee_repere=2000.0):
 
 
 def renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1,
-                de=None, vers=None):
-    """Renumérote regards et tabourets de l'amont vers l'aval.
+                de=None, vers=None, piquages=True, prefixe_piquage=None):
+    """Renumérote regards, tabourets et piquages de l'amont vers l'aval.
+
+    Piquages (EU/EP) : `P01`, `P02`… écrits dans le champ `piquage` du
+    branchement, dans l'ordre des branchements le long du chemin (le même que
+    celui des tabourets). `piquages=False` les laisse tels quels ;
+    `prefixe_piquage` change le « P ». En AEP rien à faire : le piquage est le
+    robinet de branchement, déjà numéroté (`RB01`…).
 
     Appelle l'outil du plugin, donc hérite de sa numérotation en parcours de
     graphe et de l'ordonnancement des tabourets par abscisse curviligne
@@ -1746,6 +1799,9 @@ def renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1,
         tabouret_prefix = property(lambda s: prefixe_tabouret or defauts["tabouret"])
         start_num_regard = property(lambda s: depart)
         start_num_tabouret = property(lambda s: depart)
+        numeroter_piquages = property(lambda s: bool(piquages))
+        piquage_prefix = property(lambda s: prefixe_piquage or defauts.get("piquage", "P"))
+        start_num_piquage = property(lambda s: depart)
 
     origine = rt._PrefixDialog
     rt._PrefixDialog = _Prefixes
@@ -1773,6 +1829,10 @@ def renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1,
                 jeu["regard"].getFeatures(), key=lambda f: f["nom"] or "")],
             "tabourets": sorted(f["nom"] for f in jeu["tabouret"].getFeatures()
                                 if f["nom"]),
+            "piquages": (sorted(
+                str(f["piquage"]) for f in jeu["branchement"].getFeatures()
+                if f.fields().indexOf("piquage") >= 0 and not _vide(f["piquage"]))
+                if reseau in ("EU", "EP") else []),
             "conduites_retournees": len(retournees),
             "messages": sf.messages}
 
@@ -2098,8 +2158,9 @@ def controler_branchements(reseau, pente_max=30.0):
     ordinaire — le plus souvent le signe de tabourets tous calés à la même
     profondeur au-dessus d'un collecteur qui, lui, s'enfonce.
     """
+    from .branchement_libre import est_libre
     jeu = _couches(reseau)
-    anomalies, pentes, non_cotes = [], [], []
+    anomalies, pentes, non_cotes, libres = [], [], [], []
     for f in jeu["branchement"].getFeatures():
         # Lecture NULL-safe : un champ vide remonte un QVariant nul, que le
         # test `is None` laissait passer jusqu'au float() — l'API levait alors
@@ -2113,6 +2174,11 @@ def controler_branchements(reseau, pente_max=30.0):
         if cp is None or not L or fe is None:
             manque = [nom for nom, v in (("cote_piquage", cp), ("longueur", L),
                                          ("fe_entree du tabouret", fe)) if not v]
+            if est_libre(f):
+                # Non raccordé : information, pas une anomalie. Sa cote de
+                # départ n'a pas de conduite d'où se déduire ; elle se saisit.
+                libres.append({"id": f.id(), "manque": manque})
+                continue
             non_cotes.append({"id": f.id(), "manque": manque})
             anomalies.append({"id": f.id(), "cause": "cotes incomplètes",
                               "manque": manque})
@@ -2128,6 +2194,8 @@ def controler_branchements(reseau, pente_max=30.0):
            "pente_max": round(max(pentes), 2) if pentes else None,
            "non_cotes": non_cotes,
            "anomalies": anomalies}
+    if libres:
+        res["non_raccordes"] = libres
     if non_cotes:
         res["conseil"] = ("Branchements non cotés : appeler caler_cotes(), qui "
                           "propage désormais les cotes de piquage, ou "
@@ -2414,7 +2482,7 @@ def attendre_fonds(noms=("PCI - Bati",), delai=90.0, pas=0.5):
 #  CONFIGURATION, PENTES, STYLES, ÉTIQUETTES
 # ═════════════════════════════════════════════════════════════════════════
 
-def config(defauts=None, cubature=None):
+def config(defauts=None, cubature=None, defaut_poste=False):
     """Lit ou modifie les valeurs par défaut du plugin.
 
     Sans argument, retourne la configuration courante : diamètres et matériaux
@@ -2423,6 +2491,17 @@ def config(defauts=None, cubature=None):
 
         api.config()
         api.config(defauts={"conduite_eu": {"diametre": 315, "materiau": "PVC"}})
+        api.config(cubature={"largeur_conduite_eu": 1.0, "largeur_auto_aep": True})
+
+    `cubature` accepte les noms que rend `config()["cubature"]`, les clés
+    courtes de stockage (`larg_cond_eu`...) et les anciennes `largeur_auto` /
+    `ep_blindage` (valables pour les deux blocs). Clé inconnue ou valeur
+    invalide : refus, rien n'est écrit. Le retour montre les valeurs relues.
+
+    Les réglages de cubature sont PAR PROJET : `cubature` modifie le projet
+    ouvert (enregistré dans le .bet), les clés non données restant celles du
+    poste. `defaut_poste=True` les écrit aussi dans les réglages du poste, qui
+    sont les valeurs par défaut des nouveaux projets.
     """
     from qgis.PyQt.QtCore import QSettings
     from ..config_dialog import get_default_params, get_cubature_config, SETTINGS_KEY
@@ -2436,8 +2515,14 @@ def config(defauts=None, cubature=None):
             for champ, val in vals.items():
                 s.setValue("%s/%s_%s" % (SETTINGS_KEY, cle, champ), val)
     if cubature:
-        for champ, val in cubature.items():
-            s.setValue("%s/%s" % (SETTINGS_KEY, champ), val)
+        # Même table que la lecture par get_cubature_config (projet d'abord,
+        # puis CanaPlan/cubature/<clé courte> du poste) : l'ancien code
+        # écrivait sous CanaPlan/default/ et n'avait aucun effet.
+        from ..gui.quick_config_widgets import ecrire_cubature_config
+        try:
+            ecrire_cubature_config(cubature, defaut_poste=defaut_poste)
+        except ValueError as err:
+            raise RuntimeError(str(err)) from None
     return {"defauts": get_default_params(), "cubature": get_cubature_config()}
 
 
@@ -2653,13 +2738,31 @@ def supprimer(reseau, role, ids):
     pointeur et non reproduite ici. Contrôler la cohérence après coup
     (`recalculer_pentes`, `verifier`).
     """
+    from .calc_pentes import fusionner_conduites_regard, recalc_apres_edition
     ids = list(ids)
-    couche = _couches(reseau)[role]
+    jeu = _couches(reseau)
+    couche = jeu[role]
+    fusions = ouverts = 0
+    if role == "regard":
+        # Même règle que le DeleteTool : un regard intermédiaire à deux
+        # conduites est retiré en les fusionnant, sinon le réseau reste ouvert.
+        for fid in ids:
+            feat = couche.getFeature(fid)
+            if not feat.isValid() or feat.geometry().isEmpty():
+                continue
+            etat, nb = fusionner_conduites_regard(jeu, feat.geometry().asPoint())
+            if etat == "fusion":
+                fusions += 1
+            elif etat == "ouvert":
+                ouverts += nb
     couche.startEditing()
     couche.deleteFeatures(ids)
     couche.commitChanges()
+    if role in ("regard", "conduite"):
+        recalc_apres_edition(jeu)
     return {"couche": couche.name(), "supprimees": len(ids),
-            "restantes": couche.featureCount()}
+            "restantes": couche.featureCount(),
+            "conduites_fusionnees": fusions, "conduites_ouvertes": ouverts}
 
 
 def vider(reseau, roles=("conduite", "branchement", "regard", "tabouret")):
@@ -2705,11 +2808,22 @@ def cubature(reseau="EU", reglages=None):
 
     Retourne le détail par ouvrage et les totaux. `reglages` surcharge la
     configuration du plugin (épaisseur du lit de pose, largeurs de tranchée).
+    Largeur automatique (largeur d'excavation par tronçon, Dext et profondeur
+    moyenne de fouille) : `largeur_auto_eu_ep=True` selon le fascicule 70-I
+    (tableau 11), `largeur_auto_aep=True` selon le fascicule 71 (tableau 2,
+    mêmes valeurs) ; l'épaisseur de blindage (m, défaut 0.10) s'ajoute 2 fois
+    à la largeur entre blindages quand la tranchée est blindée (h >= 1,30 m) :
+    `ep_blindage_eu_ep` pour EU/EP, `ep_blindage_aep` pour l'AEP ; l'ancien
+    `ep_blindage` seul vaut pour les deux, une clé explicite l'emporte.
+    L'ancien `largeur_auto=True` vaut les deux cases à la fois.
     """
     from .calc_cubature import calculer_cubature_reseau
     from ..config_dialog import get_cubature_config
     cfg = dict(get_cubature_config())
     cfg.update(reglages or {})
+    from .calc_cubature import compat_largeur_auto, compat_ep_blindage
+    compat_largeur_auto(cfg, reglages)
+    compat_ep_blindage(cfg, reglages)
     lignes = calculer_cubature_reseau(_couches(reseau), cfg, reseau)
     # Seules les grandeurs additives se totalisent (longueurs, surfaces,
     # volumes) ; err_* se compte. Sommer diametres, pentes ou cotes ne veut rien dire.
@@ -2724,6 +2838,30 @@ def cubature(reseau="EU", reglages=None):
             "config": cfg, "nombre": len(lignes)}
 
 
+def croisements(seuil=0.20, reseaux=None, meme_reseau=False, tiers=False,
+                epaisseur_paroi=0.0, carte=False):
+    """Croisements entre réseaux et distance verticale libre entre ouvrages.
+
+    Rend la liste des croisements 2D entre conduites / branchements de
+    réseaux différents (EU, EP, AEP), triée par distance libre croissante.
+    Chaque élément : `x`, `y`, `a` et `b` (réseau, rôle, id, nom, dn, fe,
+    gen_inf, gen_sup), `dz` (m, négatif = conflit ; None si une cote manque),
+    `ecart_fe`, `statut` ('conflit' | 'insuffisant' | 'ok' | 'inconnue'),
+    `raison`. `a` est l'ouvrage du dessus quand `dessus == 'a'`.
+
+    `seuil` : distance minimale (m) sous laquelle le statut est « insuffisant »
+    (0,20 par défaut : valeur courante, à confirmer selon le cahier des
+    charges). `reseaux` : sous-ensemble de ('EU', 'EP', 'AEP') ; un réseau
+    sans couches est ignoré. `epaisseur_paroi` (m) : ajoutée de part et d'autre
+    (le DN seul donne la génératrice sans paroi). `tiers=True` : ajoute les
+    réseaux DT-DICT importés, toujours « inconnue » (sans cote).
+    `carte=True` : met aussi à jour la couche mémoire « Croisements réseaux ».
+    """
+    return _plugin().calculer_croisements(
+        seuil=seuil, meme_reseau=meme_reseau, tiers=tiers,
+        paroi=epaisseur_paroi, reseaux=reseaux, carte=carte)
+
+
 def appareil_aep(point, type_appareil):
     """Pose un appareil AEP : type donné au nœud sous `point` (TOL_SNAP_M), ou
     nœud inséré sur la conduite la plus proche (coupée en deux).
@@ -2732,30 +2870,62 @@ def appareil_aep(point, type_appareil):
     ('vanne', 'poteau_incendie', 'ventouse'…). `point` : QgsPointXY ou [x, y].
     """
     from qgis.core import QgsFeature, QgsGeometry, QgsPointXY
+    from . import reseaux as R
+    if type_appareil not in R.AEP_NOEUD_TYPES:
+        raise RuntimeError("Type AEP inconnu : %s. Types : %s"
+                           % (type_appareil, ", ".join(R.AEP_NOEUD_TYPES)))
+    return _poser_type_noeud("AEP", point, type_appareil)
+
+
+def equipement_ep(point, type_equipement):
+    """Pose un équipement EP (grille, avaloir, caniveau…) : type donné au
+    regard EP sous `point` (TOL_SNAP_M), ou regard inséré sur le collecteur le
+    plus proche (coupé en deux).
+
+    `type_equipement` : code de tools/reseaux.EP_TYPES — 'regard' (regard de
+    visite, champ `type` vide), 'grille_avaloir', 'grille_circulaire',
+    'avaloir' (bouche d'égout), 'avaloir_selectif', 'caniveau_grille'.
+    `point` : QgsPointXY ou [x, y]. L'équipement reste un regard de la
+    topologie : cotes, profils et cubature le lisent comme avant.
+    """
+    from . import reseaux as R
+    if type_equipement not in R.EP_TYPES:
+        raise RuntimeError("Type EP inconnu : %s. Types : %s"
+                           % (type_equipement, ", ".join(R.EP_TYPES)))
+    return _poser_type_noeud("EP", point, type_equipement)
+
+
+def _poser_type_noeud(reseau, point, code):
+    """Cœur d'`appareil_aep` et d'`equipement_ep` : donne `code` au regard
+    (ou nœud) sous `point`, ou en insère un sur la conduite la plus proche."""
+    from qgis.core import QgsFeature, QgsGeometry, QgsPointXY
     if not isinstance(point, QgsPointXY):
         point = QgsPointXY(float(point[0]), float(point[1]))
     from . import reseaux as R
     from .spatial_utils import nearest_point_feature, nearest_line_feature
-    if type_appareil not in R.AEP_NOEUD_TYPES:
-        raise RuntimeError("Type AEP inconnu : %s. Types : %s"
-                           % (type_appareil, ", ".join(R.AEP_NOEUD_TYPES)))
-    jeu = _couches("AEP")
+    # EP : le regard de visite s'écrit NULL (rendu et exports d'avant).
+    valeur = R.ep_type_stocke(code) if reseau == "EP" else code
+    type_appareil = code
+    jeu = _couches(reseau)
     noeuds = jeu["regard"]
     idx = noeuds.fields().indexOf("type")
+    if idx < 0:
+        raise RuntimeError("Champ « type » absent de %s." % noeuds.name())
     noeud, _d = nearest_point_feature(noeuds, point, TOL_SNAP_M)
     if noeud is not None:
         noeuds.startEditing()
-        noeuds.changeAttributeValue(noeud.id(), idx, type_appareil)
+        noeuds.changeAttributeValue(noeud.id(), idx, valeur)
         noeuds.commitChanges()
+        noeuds.triggerRepaint()
         return {"noeud": noeud.id(), "type": type_appareil, "insere": False}
     cond, proj, _d = nearest_line_feature(jeu["conduite"], point, 5.0)
     if cond is None:
-        raise RuntimeError("Aucune conduite AEP à moins de 5 m du point.")
+        raise RuntimeError("Aucune conduite %s à moins de 5 m du point." % reseau)
     from .insert_regard_tool import InsertRegardTool
     outil = InsertRegardTool(_iface().mapCanvas(), {}, {})
     feat = QgsFeature(noeuds.fields())
     feat.setGeometry(QgsGeometry.fromPointXY(proj))
-    feat.setAttribute("type", type_appareil)
+    feat.setAttribute("type", valeur)
     # Cotes interpolees entre les deux noeuds de la conduite coupee : un noeud
     # insere sans TN echappait a `couverture_aep` et sortait vide des profils.
     cotes = {}
@@ -2776,6 +2946,10 @@ def appareil_aep(point, type_appareil):
     noeuds.addFeature(feat)
     noeuds.commitChanges()
     outil._split_conduite(jeu["conduite"], cond, proj, jeu.get("branchement"))
+    if reseau != "AEP":
+        # Comme « Insérer un regard » : pentes et piquages des deux morceaux.
+        from .calc_pentes import recalc_apres_edition
+        recalc_apres_edition(jeu)
     return {"type": type_appareil, "insere": True, "x": proj.x(), "y": proj.y(),
             "cotes": cotes}
 
@@ -2861,17 +3035,21 @@ def couverture_aep(couverture=None):
 
 def coupe_type(reseau="EU", dossier=None, reglages=None):
     """Exporte la coupe type de tranchée du réseau (PDF)."""
-    from .coupe_type import exporter_coupe_type, stats_reseau
+    from .coupe_type import exporter_coupe_type
     from ..config_dialog import get_cubature_config
     cfg = dict(get_cubature_config())
     cfg.update(reglages or {})
+    from .calc_cubature import compat_largeur_auto, compat_ep_blindage
+    compat_largeur_auto(cfg, reglages)
+    compat_ep_blindage(cfg, reglages)
     dossier = _chemin(dossier or os.path.join("~", "Documents", "CanaPlan"))
     os.makedirs(dossier, exist_ok=True)
     jeu = _couches(reseau)
     with sans_fenetre() as sf:
-        chemin = exporter_coupe_type(jeu, cfg, reseau, dossier)
-    return {"fichier": chemin, "stats": stats_reseau(jeu, reseau, cfg),
-            "messages": sf.messages}
+        # exporter_coupe_type rend (chemin, stats), ou (None, None) si le
+        # réseau ne permet pas de coupe : on ne met pas le tuple dans "fichier".
+        chemin, stats = exporter_coupe_type(jeu, cfg, reseau, dossier)
+    return {"fichier": chemin, "stats": stats, "messages": sf.messages}
 
 
 # ═════════════════════════════════════════════════════════════════════════
@@ -3029,6 +3207,7 @@ def verifier(reseau="EU"):
     Rend, par rôle, le nombre d'entités et les champs restés vides ; la liste
     des conduites en contre-pente ; et le contrôle des branchements.
     """
+    from .branchement_libre import ids_libres
     jeu = _couches(reseau)
     manques = {}
     # Memes champs que le Tableau de saisie (diametre des regards et tabourets
@@ -3048,8 +3227,12 @@ def verifier(reseau="EU"):
     for role, champs in regles:
         couche = jeu[role]
         vides = {c: 0 for c in champs if couche.fields().indexOf(c) >= 0}
+        libres = (ids_libres(couche) if role == "branchement" else set())
         for f in couche.getFeatures():
             for c in vides:
+                # Un branchement non raccordé n'a pas de cote de piquage à déduire.
+                if c == "cote_piquage" and f.id() in libres:
+                    continue
                 v = f[c]
                 if v is None or str(v) == "NULL" or v == "":
                     vides[c] += 1
@@ -3704,13 +3887,15 @@ DOMAINES = {
                "enregistrer_sous", "projets_recents"],
     "Fonds de plan": ["fonds", "attendre_fonds", "courbes_niveau"],
     "Dessin": ["implanter_regards", "tracer_conduite", "creer_branchements",
+               "tracer_branchement_libre",
                "branchements_auto", "inserer_regard", "supprimer", "vider"],
     "Attributs et cotes": ["saisir", "extremites", "renumeroter", "tn_mnt",
                            "caler_cotes",
                            "recalculer_pentes", "controler_branchements"],
     "Eau potable (AEP)": ["appareil_aep", "couverture_aep"],
+    "Équipements EP": ["equipement_ep"],
     "Présentation": ["styles", "etiquettes", "config"],
-    "Calculs": ["cubature", "coupe_type"],
+    "Calculs": ["cubature", "coupe_type", "croisements"],
     "Sorties": ["profil", "profil_groupe", "reglages_plan", "exporter",
                 "exporter_async", "tache", "exporter_dxf", "controle_stareau",
                 "exporter_stareau"],

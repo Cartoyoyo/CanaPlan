@@ -1,4 +1,4 @@
-from qgis.core import QgsGeometry, QgsPointXY, QgsSpatialIndex
+from qgis.core import QgsFeature, QgsGeometry, QgsPointXY, QgsSpatialIndex
 
 from .graph_utils import _to_float
 
@@ -48,10 +48,15 @@ def rattacher_branchements(conduite_layer, branchement_layer, tol=0.05):
         return 0
 
     from .spatial_utils import nearest_line_feature
+    from .branchement_libre import est_libre
 
     geoms = {}
     amap = {}
     for br in branchement_layer.getFeatures():
+        # Branchement non raccordé : jamais accroché de force à la conduite
+        # voisine, même si une conduite passe ensuite sous son départ.
+        if est_libre(br):
+            continue
         g = br.geometry()
         if g.isEmpty():
             continue
@@ -142,8 +147,26 @@ def recalc_pentes(conduite_layer, regard_layer, tol=0.05,
 
     t_index, t_pts = _build_point_index(tabouret_layer, 'fe_entree')
 
+    from .branchement_libre import est_libre
     amap = {}
     for feat in branchement_layer.getFeatures():
+        if est_libre(feat):
+            # Pas de conduite mère : la cote de départ est celle qui a été
+            # saisie, elle n'est jamais recalculée ; seule la pente en découle.
+            cp = _to_float(feat['cote_piquage']) if cp_idx >= 0 else None
+            br_geom = feat.geometry()
+            if bp_idx >= 0 and cp is not None and not br_geom.isEmpty():
+                br_line = br_geom.asPolyline()
+                longueur = _to_float(feat['longueur']) or br_geom.length()
+                if len(br_line) >= 2 and longueur and longueur > 0:
+                    pt_arrivee = QgsPointXY(br_line[-1])
+                    fe_arrivee = _fe_at(t_index, t_pts, pt_arrivee, tol)
+                    if fe_arrivee is None:
+                        fe_arrivee = _fe_at(r_index, r_pts, pt_arrivee, tol)
+                    if fe_arrivee is not None:
+                        amap[feat.id()] = {
+                            bp_idx: round((cp - fe_arrivee) / longueur * 100, 3)}
+            continue
         id_conduite = feat['id_conduite']
         if id_conduite is None:
             continue
@@ -203,3 +226,110 @@ def recalc_pentes(conduite_layer, regard_layer, tol=0.05,
     if amap:
         branchement_layer.dataProvider().changeAttributeValues(amap)
         branchement_layer.triggerRepaint()
+
+
+def recalc_apres_edition(couches):
+    """Recalcule pentes et cotes de piquage d'un réseau après une édition
+    géométrique (insertion, déplacement, tracé, suppression d'un ouvrage).
+
+    `couches` : dict {'conduite', 'regard', 'branchement', 'tabouret'}.
+    Les longueurs sont déjà réécrites par l'outil qui modifie la géométrie
+    (une longueur saisie à la main n'est donc jamais écrasée ici)."""
+    if not couches:
+        return
+    recalc_pentes(couches.get('conduite'), couches.get('regard'),
+                  branchement_layer=couches.get('branchement'),
+                  tabouret_layer=couches.get('tabouret'))
+
+
+def fusionner_conduites_regard(couches, point, exclure=(), tol=0.05):
+    """Prépare la suppression d'un regard : si exactement deux conduites s'y
+    terminent, elles sont fusionnées en une seule (attributs de l'amont,
+    longueur recalculée, pente effacée puis recalculée par `recalc_pentes`).
+
+    `exclure` : fids de conduites déjà condamnées (ignorées).
+    Retourne ('fusion', n) si la fusion a eu lieu, ('ouvert', n) si n conduites
+    resteront sans ouvrage à ce bout (regard d'extrémité, 3 conduites ou plus,
+    boucle), ('aucune', 0) si aucune conduite n'était reliée.
+    Les branchements piqués sont réaffectés à la conduite fusionnée."""
+    from .spatial_utils import rect_request
+    conduite_layer = couches.get('conduite')
+    regard_layer = couches.get('regard')
+    if conduite_layer is None or regard_layer is None:
+        return 'aucune', 0
+
+    pt = QgsPointXY(point)
+    touche = []     # (feat, 'debut' | 'fin' | 'boucle')
+    for feat in conduite_layer.getFeatures(rect_request(pt, tol)):
+        if feat.id() in exclure:
+            continue
+        g = feat.geometry()
+        if g.isEmpty():
+            continue
+        line = g.asPolyline()
+        if len(line) < 2:
+            continue
+        d0 = QgsPointXY(line[0]).distance(pt) <= tol
+        d1 = QgsPointXY(line[-1]).distance(pt) <= tol
+        if d0 or d1:
+            touche.append((feat, 'boucle' if d0 and d1 else ('debut' if d0 else 'fin')))
+
+    if not touche:
+        return 'aucune', 0
+    if len(touche) != 2 or any(pos == 'boucle' for _, pos in touche):
+        return 'ouvert', len(touche)
+
+    (fa, pa), (fb, pb) = touche
+    la = [QgsPointXY(p) for p in fa.geometry().asPolyline()]
+    lb = [QgsPointXY(p) for p in fb.geometry().asPolyline()]
+
+    # Amont : fil d'eau du bout opposé le plus haut ; à défaut, la conduite
+    # qui arrive sur le regard (sens du tracé), sinon la plus ancienne.
+    r_index, r_pts = _build_point_index(regard_layer, 'fe_radier')
+    loin_a = la[0] if pa == 'fin' else la[-1]
+    loin_b = lb[0] if pb == 'fin' else lb[-1]
+    fe_a = _fe_at(r_index, r_pts, loin_a, tol)
+    fe_b = _fe_at(r_index, r_pts, loin_b, tol)
+    if fe_a is not None and fe_b is not None and fe_a != fe_b:
+        a_amont = fe_a > fe_b
+    elif pa != pb:
+        a_amont = (pa == 'fin')
+    else:
+        a_amont = fa.id() < fb.id()
+    if a_amont:
+        amont, aval, p_amont, p_aval = fa, fb, pa, pb
+        l_amont, l_aval = la, lb
+    else:
+        amont, aval, p_amont, p_aval = fb, fa, pb, pa
+        l_amont, l_aval = lb, la
+
+    # Amont orienté vers le regard supprimé, aval orienté depuis celui-ci.
+    if p_amont == 'debut':
+        l_amont = l_amont[::-1]
+    if p_aval == 'fin':
+        l_aval = l_aval[::-1]
+    nouvelle = QgsGeometry.fromPolylineXY(l_amont + l_aval[1:])
+
+    attributs = amont.attributes()
+    for idx in conduite_layer.dataProvider().pkAttributeIndexes():
+        if 0 <= idx < len(attributs):
+            attributs[idx] = None
+    nouvelle_feat = QgsFeature(conduite_layer.fields())
+    nouvelle_feat.setAttributes(attributs)
+    nouvelle_feat.setGeometry(nouvelle)
+    champs = conduite_layer.fields()
+    if champs.indexOf('longueur') >= 0:
+        nouvelle_feat.setAttribute('longueur', nouvelle.length())
+    if champs.indexOf('pente') >= 0:
+        nouvelle_feat.setAttribute('pente', None)
+
+    if not conduite_layer.isEditable():
+        conduite_layer.startEditing()
+    conduite_layer.addFeature(nouvelle_feat)
+    conduite_layer.deleteFeature(fa.id())
+    conduite_layer.deleteFeature(fb.id())
+    conduite_layer.commitChanges()
+
+    if couches.get('branchement') is not None:
+        rattacher_branchements(conduite_layer, couches['branchement'])
+    return 'fusion', 2

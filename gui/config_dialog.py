@@ -3,7 +3,7 @@ from qgis.PyQt.QtCore import QSettings
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QGroupBox, QFormLayout,
     QComboBox, QDialogButtonBox, QTabWidget, QWidget, QScrollArea, QFrame,
-    QApplication,
+    QApplication, QCheckBox,
 )
 from qgis.core import QgsProject, QgsWkbTypes
 
@@ -131,6 +131,13 @@ class ConfigDialog(QDialog):
 
         main_layout.addWidget(tabs)
 
+        # Cubature et remblai s'enregistrent dans le PROJET ouvert. Cette case
+        # y ajoute les réglages du poste (défauts des nouveaux projets) ;
+        # décochée par défaut, pour ne pas changer les défauts sans le vouloir.
+        self._chk_defaut_poste = QCheckBox(i18n.tr('cfg_cub_defaut_poste'))
+        self._chk_defaut_poste.setToolTip(i18n.tr('cfg_cub_defaut_poste_tip'))
+        main_layout.addWidget(self._chk_defaut_poste)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._save_and_accept)
         buttons.rejected.connect(self.reject)
@@ -164,8 +171,11 @@ class ConfigDialog(QDialog):
                 s.remove(SKETCHES_PREFIX + f"couche_{key}")
 
         self._reseau_widget.save_settings()
-        self._cubature_widget.save_settings()
-        self._remblai_widget.save_settings()
+        poste = self._chk_defaut_poste.isChecked()
+        self._cubature_widget.save_settings(
+            projet=True, poste=poste, seulement_modifie=True)
+        self._remblai_widget.save_settings(
+            projet=True, poste=poste, seulement_modifie=True)
         self._interface_widget.save_settings(self.plugin)
 
         self.accept()

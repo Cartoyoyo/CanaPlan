@@ -10,9 +10,10 @@ from qgis.PyQt.QtCore import Qt, QRectF
 from qgis.PyQt.QtWidgets import (
     QWidget, QVBoxLayout, QGroupBox, QFormLayout,
     QComboBox, QSpinBox, QDoubleSpinBox, QCheckBox, QHBoxLayout, QLabel,
+    QToolButton, QStyle, QDialog, QTextBrowser, QDialogButtonBox,
 )
 from qgis.PyQt.QtGui import QFont, QPainter, QColor, QPen, QBrush
-from qgis.core import QgsSettings
+from qgis.core import QgsSettings, QgsProject
 
 from ..tools import i18n
 
@@ -71,8 +72,52 @@ def get_default_params():
     return result
 
 
+def _lire_largeur_auto(s, prefixe, cle):
+    """Case de largeur automatique d'un réseau. Compatibilité : l'ancienne clé
+    unique 'largeur_auto' vaut « les deux à la fois » tant que la nouvelle
+    clé n'a pas été enregistrée."""
+    if s.contains(f"{prefixe}/{cle}"):
+        return s.value(f"{prefixe}/{cle}", False, bool)
+    return s.value(f"{prefixe}/largeur_auto", False, bool)
+
+
+def _lire_ep_blindage(s, prefixe, cle):
+    """Épaisseur de blindage d'un bloc (EU/EP ou AEP). Compatibilité :
+    l'ancienne clé unique 'ep_blindage' vaut pour les deux blocs tant que la
+    nouvelle clé n'a pas été enregistrée (même principe que la case auto)."""
+    if s.contains(f"{prefixe}/{cle}"):
+        return s.value(f"{prefixe}/{cle}", 0.10, float)
+    return s.value(f"{prefixe}/ep_blindage", 0.10, float)
+
+
+class _LecteurCubature:
+    """Lecteur des réglages de cubature : le projet ouvert d'abord, puis les
+    réglages du poste (QgsSettings) pour toute clé absente du projet.
+
+    Même interface (value / contains) que QgsSettings, avec les mêmes chemins
+    « CanaPlan/cubature/<clé> » : get_cubature_config et les widgets gardent
+    leur code (et leurs migrations d'anciennes clés) tel quel. Sans entrée dans
+    le projet, il se comporte exactement comme QgsSettings.
+    """
+
+    def __init__(self, projet=None, utiliser_projet=True):
+        self._s = QgsSettings()
+        self._p = cubature_projet(projet) if utiliser_projet else {}
+
+    def contains(self, chemin):
+        return chemin.rsplit('/', 1)[-1] in self._p or self._s.contains(chemin)
+
+    def value(self, chemin, defaut=None, type=None):
+        cle = chemin.rsplit('/', 1)[-1]
+        if cle in self._p:
+            return self._p[cle]
+        return self._s.value(chemin, defaut, type)
+
+
 def get_cubature_config():
-    s = QgsSettings()
+    """Réglages de cubature : ceux du projet ouvert, complétés par ceux du
+    poste (valeurs par défaut des nouveaux projets) pour toute clé absente."""
+    s = _LecteurCubature()
     p = "CanaPlan/cubature"
     return {
         'ep_lit_pose': s.value(f"{p}/ep_lit_pose", 0.10, float),
@@ -82,6 +127,15 @@ def get_cubature_config():
         'largeur_branchement_ep': s.value(f"{p}/larg_branch_ep", 0.60, float),
         'largeur_conduite_aep': s.value(f"{p}/larg_cond_aep", 0.60, float),
         'largeur_branchement_aep': s.value(f"{p}/larg_branch_aep", 0.40, float),
+        # Largeur calculée au lieu de la largeur saisie : une case par réseau
+        # (fascicule 70-I en EU/EP, 71 en AEP). Désactivées par défaut : les
+        # projets existants ne changent pas.
+        'largeur_auto_eu_ep': _lire_largeur_auto(s, p, 'largeur_auto_eu_ep'),
+        'largeur_auto_aep': _lire_largeur_auto(s, p, 'largeur_auto_aep'),
+        # Épaisseur du blindage, par bloc : largeur d'excavation = largeur
+        # entre blindages + 2 x cette épaisseur (tranchée blindée seulement)
+        'ep_blindage_eu_ep': _lire_ep_blindage(s, p, 'ep_blindage_eu_ep'),
+        'ep_blindage_aep': _lire_ep_blindage(s, p, 'ep_blindage_aep'),
         # remblai
         'ep_enrobage': s.value(f"{p}/ep_enrobage", 0.15, float),
         'materiau_lit_pose': s.value(f"{p}/materiau_lit_pose", "Sable", str),
@@ -94,6 +148,200 @@ def get_cubature_config():
         'ep_chaussee_sup': s.value(f"{p}/ep_chaussee_sup", 0.08, float),
         'materiau_chaussee_sup': s.value(f"{p}/materiau_chaussee_sup", "Enrobé", str),
     }
+
+
+# Table d'écriture de la cubature : nom lu par get_cubature_config -> (clé de
+# stockage sous CanaPlan/cubature/, type). Même correspondance que la lecture
+# ci-dessus et que CubatureConfigWidget / RemblaiConfigWidget.save_settings :
+# une seule source pour l'API, afin qu'elle écrive là où le plugin lit.
+_CUBATURE_ECRITURE = {
+    'ep_lit_pose': ('ep_lit_pose', float),
+    'largeur_conduite_eu': ('larg_cond_eu', float),
+    'largeur_conduite_ep': ('larg_cond_ep', float),
+    'largeur_branchement_eu': ('larg_branch_eu', float),
+    'largeur_branchement_ep': ('larg_branch_ep', float),
+    'largeur_conduite_aep': ('larg_cond_aep', float),
+    'largeur_branchement_aep': ('larg_branch_aep', float),
+    'largeur_auto_eu_ep': ('largeur_auto_eu_ep', bool),
+    'largeur_auto_aep': ('largeur_auto_aep', bool),
+    'ep_blindage_eu_ep': ('ep_blindage_eu_ep', float),
+    'ep_blindage_aep': ('ep_blindage_aep', float),
+    'ep_enrobage': ('ep_enrobage', float),
+    'materiau_lit_pose': ('materiau_lit_pose', str),
+    'materiau_enrobage': ('materiau_enrobage', str),
+    'materiau_remblai': ('materiau_remblai', str),
+    'chaussee_inf': ('chaussee_inf', bool),
+    'ep_chaussee_inf': ('ep_chaussee_inf', float),
+    'materiau_chaussee_inf': ('materiau_chaussee_inf', str),
+    'chaussee_sup': ('chaussee_sup', bool),
+    'ep_chaussee_sup': ('ep_chaussee_sup', float),
+    'materiau_chaussee_sup': ('materiau_chaussee_sup', str),
+}
+# Anciennes clés uniques : à la lecture, elles valent pour les deux blocs tant
+# que la clé du bloc n'est pas enregistrée. À l'écriture, on pose donc les deux
+# clés de bloc (même effet, visible dans get_cubature_config).
+_CUBATURE_ANCIENNES = {
+    'largeur_auto': ('largeur_auto_eu_ep', 'largeur_auto_aep'),
+    'ep_blindage': ('ep_blindage_eu_ep', 'ep_blindage_aep'),
+}
+
+
+# ── Réglages de cubature PAR PROJET ─────────────────────────────────────────
+# Le projet ouvert (QgsProject) est la source de vérité en cours de session ;
+# les réglages du poste (QgsSettings) restent les valeurs par défaut des
+# nouveaux projets. Les entrées du projet sont vidées par QgsProject.clear()
+# (fermeture, nouveau projet) : rien ne fuit d'un projet à l'autre. Le .bet
+# les emporte dans son bloc "cubature" (tools/projet_bet.py).
+_SCOPE_CUBATURE = "CanaPlan_cubature"
+_TYPES_STOCK = {stock: typ for stock, typ in _CUBATURE_ECRITURE.values()}
+
+
+def cubature_projet(projet=None):
+    """Réglages de cubature enregistrés dans le projet : {clé de stockage:
+    valeur typée}. Vide si le projet n'a aucun réglage propre."""
+    projet = projet or QgsProject.instance()
+    presentes = set(projet.entryList(_SCOPE_CUBATURE, ""))
+    sortie = {}
+    for stock, typ in _TYPES_STOCK.items():
+        if stock not in presentes:
+            continue
+        if typ is bool:
+            val, ok = projet.readBoolEntry(_SCOPE_CUBATURE, stock, False)
+        elif typ is float:
+            val, ok = projet.readDoubleEntry(_SCOPE_CUBATURE, stock, 0.0)
+        else:
+            val, ok = projet.readEntry(_SCOPE_CUBATURE, stock, "")
+        if ok:
+            sortie[stock] = val
+    return sortie
+
+
+def cubature_source(projet=None):
+    """'projet' si le projet ouvert a ses propres réglages de cubature,
+    sinon 'poste' (réglages du poste, comme avant les réglages par projet)."""
+    return 'projet' if cubature_projet(projet) else 'poste'
+
+
+def ecrire_cubature_projet(valeurs, projet=None):
+    """Écrit dans le projet des valeurs DÉJÀ typées, par clé de stockage.
+    QgsProject.writeEntry marque le projet comme modifié."""
+    projet = projet or QgsProject.instance()
+    for stock, val in valeurs.items():
+        typ = _TYPES_STOCK[stock]
+        if typ is bool:
+            projet.writeEntryBool(_SCOPE_CUBATURE, stock, bool(val))
+        elif typ is float:
+            projet.writeEntryDouble(_SCOPE_CUBATURE, stock, float(val))
+        else:
+            projet.writeEntry(_SCOPE_CUBATURE, stock, str(val))
+
+
+def vider_cubature_projet(projet=None):
+    """Retire les réglages de cubature du projet : les réglages du poste
+    s'appliquent de nouveau."""
+    projet = projet or QgsProject.instance()
+    for stock in list(projet.entryList(_SCOPE_CUBATURE, "")):
+        projet.removeEntry(_SCOPE_CUBATURE, stock)
+
+
+def _ecrire_poste(valeurs):
+    """Écrit des valeurs typées dans les réglages du poste (défauts)."""
+    s = QgsSettings()
+    for stock, val in valeurs.items():
+        s.setValue(f"CanaPlan/cubature/{stock}", val)
+    s.sync()
+
+
+def bloc_cubature_projet(projet=None):
+    """Bloc « cubature » du .bet : TOUTES les clés (valeurs effectives, projet
+    complété par le poste) si le projet a des réglages propres, sinon None.
+    Figer l'ensemble rend le projet reproductible sur un autre poste ; sans
+    réglage propre, un projet reste « selon le poste » comme avant."""
+    if not cubature_projet(projet):
+        return None
+    cfg = get_cubature_config()
+    return {stock: cfg[nom] for nom, (stock, _typ) in _CUBATURE_ECRITURE.items()}
+
+
+def charger_bloc_cubature(bloc, projet=None):
+    """Remplace les réglages du projet par ceux du bloc « cubature » d'un .bet.
+
+    Toujours vidés d'abord (l'ouverture d'un .bet ne passe pas par
+    QgsProject.clear : sans cela, les réglages du projet précédent fuiraient
+    dans un .bet sans bloc). Clé inconnue ou valeur invalide : ignorée.
+    Retourne le nombre de réglages chargés."""
+    vider_cubature_projet(projet)
+    if not isinstance(bloc, dict):
+        return 0
+    valides = {}
+    for stock, val in bloc.items():
+        if stock not in _TYPES_STOCK:
+            continue
+        try:
+            valides[stock] = _convertir_cubature(stock, val, _TYPES_STOCK[stock])
+        except ValueError:
+            continue
+    ecrire_cubature_projet(valides, projet)
+    return len(valides)
+
+
+def ecrire_cubature_config(valeurs, defaut_poste=False):
+    """Enregistre des réglages de cubature là où get_cubature_config les lit :
+    dans le projet ouvert ; avec defaut_poste=True, aussi dans les réglages du
+    poste (valeurs par défaut des nouveaux projets).
+
+    Accepte les noms de get_cubature_config (largeur_conduite_eu...), les clés
+    de stockage courtes (larg_cond_eu...) et les anciennes clés largeur_auto /
+    ep_blindage. Valide tout avant d'écrire (rien n'est écrit si une clé ou une
+    valeur est refusée) ; lève ValueError avec un message clair.
+    """
+    par_stockage = {stock: (nom, typ)
+                    for nom, (stock, typ) in _CUBATURE_ECRITURE.items()}
+    a_ecrire = {}
+    for cle, val in valeurs.items():
+        if cle in _CUBATURE_ECRITURE:
+            stock, typ = _CUBATURE_ECRITURE[cle]
+            cibles = [(stock, typ)]
+        elif cle in par_stockage:
+            cibles = [(cle, par_stockage[cle][1])]
+        elif cle in _CUBATURE_ANCIENNES:
+            cibles = [(_CUBATURE_ECRITURE[n][0], _CUBATURE_ECRITURE[n][1])
+                      for n in _CUBATURE_ANCIENNES[cle]]
+        else:
+            raise ValueError(i18n.tr(
+                'api_cubature_cle_inconnue', nom=cle,
+                attendues=", ".join(list(_CUBATURE_ECRITURE)
+                                    + list(_CUBATURE_ANCIENNES))))
+        for stock, typ in cibles:
+            a_ecrire[stock] = _convertir_cubature(cle, val, typ)
+    ecrire_cubature_projet(a_ecrire)
+    if defaut_poste:
+        _ecrire_poste(a_ecrire)
+
+
+def _convertir_cubature(cle, val, typ):
+    """Valeur typée pour la clé, ou ValueError (un texte ne devient pas un
+    booléen par bool('False') ; une épaisseur ou une largeur n'est pas < 0)."""
+    attendu = {float: "float >= 0", bool: "True/False",
+               str: "str"}[typ]
+    try:
+        if typ is bool:
+            if not isinstance(val, (bool, int)) or val not in (0, 1):
+                raise ValueError(val)
+            return bool(val)
+        if typ is str:
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(val)
+            return val
+        if isinstance(val, bool):
+            raise ValueError(val)
+        val = float(val)
+        if val != val or val < 0:
+            raise ValueError(val)
+        return val
+    except (TypeError, ValueError):
+        raise ValueError(i18n.tr('api_cubature_valeur_invalide', nom=cle,
+                                 val=val, attendu=attendu)) from None
 
 
 class TrenchSchemaWidget(QWidget):
@@ -226,10 +474,14 @@ class CubatureSchemaWidget(QWidget):
         self.setMinimumWidth(350)
         self.val = 0.8
         self.label = i18n.tr('qc_conduite_eu')
+        self.texte_cote = None
 
-    def update_schema(self, val, label):
+    def update_schema(self, val, label, texte_cote=None):
+        """texte_cote : en mode fascicule, texte « selon fascicule … » affiché
+        à la place de la cote (la largeur saisie ne sert pas, elle serait fausse)."""
         self.val = val
         self.label = label
+        self.texte_cote = texte_cote
         self.update()
 
     def paintEvent(self, event):
@@ -270,16 +522,28 @@ class CubatureSchemaWidget(QWidget):
         painter.setPen(QPen(Qt.GlobalColor.black, 1))
         painter.drawEllipse(int(cx - radius), int(trench_bottom - radius * 2 - 5), int(radius * 2), int(radius * 2))
 
+        font = painter.font()
+        font.setBold(True)
+        painter.setFont(font)
+
+        if self.texte_cote:
+            # Mode fascicule : pas de cote chiffrée (la largeur dépend du DN et
+            # de la profondeur), seulement le texte, sur 2 lignes si l'espace
+            # est étroit (récapitulatif de l'assistant).
+            painter.setPen(Qt.GlobalColor.black)
+            painter.drawText(QRectF(2, 0, w - 4, trench_top - 4),
+                             int(Qt.AlignmentFlag.AlignCenter)
+                             | int(Qt.TextFlag.TextWordWrap), self.texte_cote)
+            return
+
         cote_y = margin_y
         painter.setPen(QPen(Qt.GlobalColor.black, 1))
         painter.drawLine(int(trench_left), int(cote_y), int(trench_right), int(cote_y))
         painter.drawLine(int(trench_left), int(cote_y - 5), int(trench_left), int(trench_top))
         painter.drawLine(int(trench_right), int(cote_y - 5), int(trench_right), int(trench_top))
 
-        text = f"{self.val:.2f} m"
-        font = painter.font()
-        font.setBold(True)
-        painter.setFont(font)
+        # Virgule décimale selon la langue, comme le reste de l'interface
+        text = f"{i18n.nombre(self.val, 2)} m"
         fm = painter.fontMetrics()
         tw = fm.horizontalAdvance(text)
 
@@ -521,11 +785,107 @@ class ReseauDefautWidget(QWidget):
         return "\n".join(parts)
 
 
+def largeur_tableau_html(aep, ep_blindage):
+    """Tableau théorique des largeurs minimales de tranchée, en HTML.
+
+    Généré à partir des constantes de tools/calc_cubature (F71_TABLEAU_2,
+    F71_PROF_BORNES) : une seule source de vérité, jamais recopié à la main.
+    aep=False : fascicule 70-I tableau 11 ; aep=True : fascicule 71 tableau 2
+    (mêmes valeurs). Une cellule de données = un <td> (5 lignes x 5 colonnes).
+    """
+    from html import escape
+    from ..tools import calc_cubature as cc
+
+    def _mm(v):
+        return f"{int(v):,}".replace(",", " ")
+
+    b1, b2, b3 = cc.F71_PROF_BORNES
+    nb = lambda v: i18n.nombre(v, 2)
+    # escape() : les libellés contiennent « < » et « > », à ne pas laisser
+    # lire comme des balises par le moteur de texte riche
+    classes_prof = [escape(t) for t in (
+        i18n.tr('qc_tab_prof_lt', a=nb(b1)),
+        i18n.tr('qc_tab_prof_entre', a=nb(b1), b=nb(b2)),
+        i18n.tr('qc_tab_prof_entre', a=nb(b2), b=nb(b3)),
+        i18n.tr('qc_tab_prof_ge', a=nb(b3)))]
+    gris = 'bgcolor="#e0e0e0" style="color:#888888"'
+    lignes = []
+    precedent = None
+    for borne, l_blinde, l_non_blinde in cc.F71_TABLEAU_2:
+        if precedent is None:
+            etiquette = i18n.tr('qc_tab_dext_max', b=_mm(borne))
+        elif borne is None:
+            etiquette = i18n.tr('qc_tab_dext_min', a=_mm(precedent))
+        else:
+            etiquette = i18n.tr('qc_tab_dext_entre', a=_mm(precedent), b=_mm(borne))
+        precedent = borne
+        etiquette = escape(etiquette)
+        cellules = []
+        for l in list(l_blinde) + [l_non_blinde]:
+            if l is None:
+                cellules.append(f'<td align="center" {gris}>{i18n.tr("qc_tab_sans_objet")}</td>')
+            else:
+                cellules.append('<td align="center">%s</td>'
+                                % i18n.tr('qc_tab_cell', l=_mm(l)))
+        lignes.append(f'<tr><th align="left">{etiquette}</th>{"".join(cellules)}</tr>')
+
+    titre = i18n.tr('qc_tab_titre_71' if aep else 'qc_tab_titre_70')
+    entete = (
+        '<tr><th rowspan="2">%s</th><th colspan="4">%s</th><th rowspan="2">%s</th></tr>'
+        % (i18n.tr('qc_tab_col_dext'), i18n.tr('qc_tab_col_blinde'),
+           i18n.tr('qc_tab_non_blinde'))
+        + '<tr>' + ''.join(f'<th>{c}</th>' for c in classes_prof) + '</tr>')
+    notes = ''.join(f'<li>{n}</li>' for n in (
+        i18n.tr('qc_tab_note1'),
+        i18n.tr('qc_tab_note2'),
+        i18n.tr('qc_tab_note3', h=nb(b1), ep=nb(ep_blindage))))
+    return (
+        f'<h3>{titre}</h3><p>{i18n.tr("qc_tab_version")}</p>'
+        f'<table border="1" cellspacing="0" cellpadding="4">{entete}{"".join(lignes)}</table>'
+        f'<ul>{notes}</ul>')
+
+
+def bouton_info_largeur(parent, aep, get_ep_blindage):
+    """Petit bouton ⓘ plat : infobulle au survol, tableau théorique au clic
+    (fenêtre non bloquante). get_ep_blindage : fonction sans argument qui
+    donne l'épaisseur de blindage réglée au moment du clic."""
+    btn = QToolButton(parent)
+    btn.setIcon(btn.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
+    btn.setAutoRaise(True)
+    btn.setToolTip(i18n.tr('qc_tab_info_tip'))
+    btn.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _ouvrir():
+        dlg = QDialog(parent)
+        dlg.setWindowTitle(i18n.tr('qc_tab_titre_71' if aep else 'qc_tab_titre_70'))
+        lay = QVBoxLayout(dlg)
+        # Coupe type dessinée au-dessus du tableau (module dédié)
+        from .schema_tranchee_fascicule import CoupeTrancheePanel
+        lay.addWidget(CoupeTrancheePanel(aep, get_ep_blindage()))
+        vue = QTextBrowser()
+        vue.setHtml(largeur_tableau_html(aep, get_ep_blindage()))
+        lay.addWidget(vue)
+        boutons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        boutons.rejected.connect(dlg.close)
+        lay.addWidget(boutons)
+        dlg.resize(680, 820)
+        dlg.setModal(False)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dlg.show()
+        btn._fenetre = dlg   # garde une référence : sans elle la fenêtre disparaît
+
+    btn.clicked.connect(_ouvrir)
+    return btn
+
+
 class CubatureConfigWidget(QWidget):
     """Onglet 'Cubature' : épaisseurs et largeurs de tranchée, avec aperçu."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, depuis_projet=True):
+        """depuis_projet=False : part des seuls réglages du poste (assistant de
+        nouveau projet, qui ne doit pas hériter du projet précédemment ouvert)."""
         super().__init__(parent)
+        self._depuis_projet = depuis_projet
         self._cub_widgets = {}
         self._build_ui()
         self.load_settings()
@@ -534,8 +894,10 @@ class CubatureConfigWidget(QWidget):
         layout = QVBoxLayout(self)
 
         group_tranchee = QGroupBox(i18n.tr('qc_params_cubature'))
-        form = QFormLayout()
+        groupe_layout = QVBoxLayout()
 
+        # Le lit de pose reste commun à tous les réseaux, au-dessus des blocs
+        form_lit = QFormLayout()
         ep_lit = QDoubleSpinBox()
         ep_lit.setRange(0.0, 2.0)
         ep_lit.setDecimals(3)
@@ -543,27 +905,25 @@ class CubatureConfigWidget(QWidget):
         ep_lit.setSingleStep(0.05)
         ep_lit.setValue(0.10)
         self._cub_widgets['ep_lit_pose'] = ep_lit
-        form.addRow(i18n.tr('qc_ep_lit_pose'), ep_lit)
+        form_lit.addRow(i18n.tr('qc_ep_lit_pose'), ep_lit)
+        groupe_layout.addLayout(form_lit)
 
-        for key, default in [
-            ('larg_cond_eu',   0.80),
-            ('larg_cond_ep',   0.80),
-            ('larg_branch_eu', 0.60),
-            ('larg_branch_ep', 0.60),
-            ('larg_cond_aep',   0.60),
-            ('larg_branch_aep', 0.40),
-        ]:
-            spin = QDoubleSpinBox()
-            spin.setRange(0.1, 5.0)
-            spin.setDecimals(2)
-            spin.setSuffix(" m")
-            spin.setSingleStep(0.10)
-            spin.setValue(default)
-            self._cub_widgets[key] = spin
-            spin.valueChanged.connect(self._refresh_cubature_schema)
-            form.addRow(i18n.tr('qc_' + key), spin)
+        # Deux blocs identiques, l'un sous l'autre : chacun a sa case « largeur
+        # selon le fascicule » (qui grise ses largeurs saisies et active son
+        # épaisseur de blindage), ses largeurs et son blindage.
+        self._chk_auto_eu_ep = QCheckBox(i18n.tr('qc_largeur_auto_eu_ep'))
+        self._chk_auto_aep = QCheckBox(i18n.tr('qc_largeur_auto_aep'))
+        groupe_layout.addWidget(self._creer_bloc_largeurs(
+            'EU', i18n.tr('qc_bloc_eu_ep'), self._chk_auto_eu_ep, False,
+            [('larg_cond_eu', 0.80), ('larg_cond_ep', 0.80),
+             ('larg_branch_eu', 0.60), ('larg_branch_ep', 0.60)],
+            'ep_blindage_eu_ep'))
+        groupe_layout.addWidget(self._creer_bloc_largeurs(
+            'AEP', i18n.tr('qc_bloc_aep'), self._chk_auto_aep, True,
+            [('larg_cond_aep', 0.60), ('larg_branch_aep', 0.40)],
+            'ep_blindage_aep'))
 
-        group_tranchee.setLayout(form)
+        group_tranchee.setLayout(groupe_layout)
         layout.addWidget(group_tranchee)
 
         schema_group = QGroupBox(i18n.tr('qc_apercu_largeur'))
@@ -599,12 +959,92 @@ class CubatureConfigWidget(QWidget):
         layout.addStretch()
         self._refresh_cubature_schema()
 
-    def _refresh_cubature_schema(self):
+    def _creer_bloc_largeurs(self, reseau, titre, case, aep, largeurs,
+                             cle_blindage):
+        """Bloc d'un groupe de réseaux : case « selon le fascicule » + ⓘ,
+        largeurs saisies, épaisseur du blindage. Coloré comme les cadres par
+        réseau du plugin (network_group_stylesheet)."""
+        bloc = QGroupBox(titre)
+        bloc.setStyleSheet(network_group_stylesheet(reseau))
+        form = QFormLayout()
+
+        case.setToolTip(i18n.tr('qc_largeur_auto_tip'))
+        case.toggled.connect(self._maj_largeur_auto)
+        # Le bouton ⓘ lit l'épaisseur du blindage DE CE BLOC au moment du clic
+        ligne = QHBoxLayout()
+        ligne.addWidget(case)
+        ligne.addWidget(bouton_info_largeur(
+            self, aep, lambda: self._cub_widgets[cle_blindage].value()))
+        ligne.addStretch()
+        form.addRow(ligne)
+
+        for key, default in largeurs:
+            spin = QDoubleSpinBox()
+            spin.setRange(0.1, 5.0)
+            spin.setDecimals(2)
+            spin.setSuffix(" m")
+            spin.setSingleStep(0.10)
+            spin.setValue(default)
+            self._cub_widgets[key] = spin
+            spin.valueChanged.connect(self._refresh_cubature_schema)
+            form.addRow(i18n.tr('qc_' + key), spin)
+
+        # Épaisseur du blindage : les fascicules donnent la largeur ENTRE
+        # blindages ; l'excavation ajoute 2 x cette épaisseur (tranchée blindée).
+        ep_blind = QDoubleSpinBox()
+        ep_blind.setRange(0.0, 1.0)
+        ep_blind.setDecimals(2)
+        ep_blind.setSuffix(" m")
+        ep_blind.setSingleStep(0.01)
+        ep_blind.setValue(0.10)
+        ep_blind.setToolTip(i18n.tr('qc_largeur_auto_tip'))
+        self._cub_widgets[cle_blindage] = ep_blind
+        ep_blind.valueChanged.connect(self._refresh_cubature_schema)
+        form.addRow(i18n.tr('qc_ep_blindage'), ep_blind)
+
+        bloc.setLayout(form)
+        return bloc
+
+    # Largeurs saisies rendues inutiles par chaque case automatique
+    _CLES_LARGEUR_EU_EP = ('larg_cond_eu', 'larg_cond_ep',
+                           'larg_branch_eu', 'larg_branch_ep')
+    _CLES_LARGEUR_AEP = ('larg_cond_aep', 'larg_branch_aep')
+
+    def _maj_largeur_auto(self, _actif=None):
+        eu_ep = self._chk_auto_eu_ep.isChecked()
+        aep = self._chk_auto_aep.isChecked()
+        for cle in self._CLES_LARGEUR_EU_EP:
+            self._cub_widgets[cle].setEnabled(not eu_ep)
+        for cle in self._CLES_LARGEUR_AEP:
+            self._cub_widgets[cle].setEnabled(not aep)
+        # L'épaisseur du blindage de chaque bloc ne sert que si la largeur de
+        # CE bloc est calculée
+        self._cub_widgets['ep_blindage_eu_ep'].setEnabled(eu_ep)
+        self._cub_widgets['ep_blindage_aep'].setEnabled(aep)
+        # L'aperçu change de mode (largeur saisie / selon fascicule) avec la case
+        if hasattr(self, '_cubature_mapping'):
+            self._refresh_cubature_schema()
+
+    def _refresh_cubature_schema(self, *_):
         idx = self._cubature_combo.currentIndex()
         key, cle_label = self._cubature_mapping.get(
             idx, ('larg_cond_eu', 'qc_conduite_eu'))
-        self._cubature_schema_widget.update_schema(self.get_width(key),
-                                                   i18n.tr(cle_label))
+        self._cubature_schema_widget.update_schema(
+            self.get_width(key), i18n.tr(cle_label), self.get_cote_texte(key))
+
+    def get_cote_texte(self, key, avec_blindage=False):
+        """Texte « selon fascicule … » à afficher à la place de la largeur
+        saisie quand le bloc de cette clé est en mode fascicule, sinon None
+        (largeur saisie). avec_blindage : ajoute l'épaisseur de blindage."""
+        aep = key.endswith('_aep')
+        if not (self._chk_auto_aep if aep else self._chk_auto_eu_ep).isChecked():
+            return None
+        fasc = '71' if aep else '70-I'
+        if not avec_blindage:
+            return i18n.tr('qc_selon_fascicule', fasc=fasc)
+        ep = self._cub_widgets['ep_blindage_aep' if aep else 'ep_blindage_eu_ep']
+        return i18n.tr('qc_selon_fascicule_blindage', fasc=fasc,
+                       ep=i18n.nombre(ep.value(), 2))
 
     def get_width(self, key):
         """Largeur de tranchée courante (m) pour une clé
@@ -613,37 +1053,88 @@ class CubatureConfigWidget(QWidget):
         return spin.value() if spin else 0.8
 
     def load_settings(self):
-        gs = QgsSettings()
+        gs = _LecteurCubature(utiliser_projet=self._depuis_projet)
         defaults = {
             'ep_lit_pose': 0.10, 'larg_cond_eu': 0.80, 'larg_cond_ep': 0.80,
             'larg_branch_eu': 0.60, 'larg_branch_ep': 0.60,
             'larg_cond_aep': 0.60, 'larg_branch_aep': 0.40,
+            'ep_blindage_eu_ep': 0.10, 'ep_blindage_aep': 0.10,
         }
         for key, widget in self._cub_widgets.items():
-            val = gs.value(f"CanaPlan/cubature/{key}", defaults.get(key, 0), float)
+            if key.startswith('ep_blindage'):
+                # Migration : l'ancienne clé unique vaut pour les deux blocs
+                val = _lire_ep_blindage(gs, "CanaPlan/cubature", key)
+            else:
+                val = gs.value(f"CanaPlan/cubature/{key}", defaults.get(key, 0), float)
             widget.setValue(val)
+        self._chk_auto_eu_ep.setChecked(
+            _lire_largeur_auto(gs, "CanaPlan/cubature", 'largeur_auto_eu_ep'))
+        self._chk_auto_aep.setChecked(
+            _lire_largeur_auto(gs, "CanaPlan/cubature", 'largeur_auto_aep'))
+        self._maj_largeur_auto()
+        # Valeurs telles qu'affichées après le chargement : référence pour ne
+        # réécrire dans le projet que ce que l'utilisateur a changé.
+        self._valeurs_chargees = self.valeurs()
 
-    def save_settings(self):
-        gs = QgsSettings()
-        for key, widget in self._cub_widgets.items():
-            gs.setValue(f"CanaPlan/cubature/{key}", widget.value())
+    def valeurs(self):
+        """Valeurs affichées, par clé de stockage (types de get_cubature_config)."""
+        v = {key: widget.value() for key, widget in self._cub_widgets.items()}
+        v['largeur_auto_eu_ep'] = self._chk_auto_eu_ep.isChecked()
+        v['largeur_auto_aep'] = self._chk_auto_aep.isChecked()
+        return v
+
+    def save_settings(self, projet=True, poste=False, seulement_modifie=False):
+        """Enregistre dans le projet ouvert (projet) et/ou dans les réglages du
+        poste (poste = valeurs par défaut des nouveaux projets).
+        seulement_modifie : n'écrit dans le projet que les valeurs changées
+        depuis le chargement, pour qu'un simple « OK » ne fige pas le projet."""
+        v = self.valeurs()
+        if projet:
+            ecrire_cubature_projet(
+                {k: x for k, x in v.items()
+                 if not seulement_modifie
+                 or self._valeurs_chargees.get(k) != x})
+        if poste:
+            _ecrire_poste(v)
 
     def summary(self):
         w = self._cub_widgets
-        return i18n.tr(
-            'qc_resume_cubature',
-            lit=f"{w['ep_lit_pose'].value():.2f}",
-            ceu=f"{w['larg_cond_eu'].value():.2f}",
-            cep=f"{w['larg_cond_ep'].value():.2f}",
-            beu=f"{w['larg_branch_eu'].value():.2f}",
-            bep=f"{w['larg_branch_ep'].value():.2f}")
+        # Virgule décimale selon la langue (i18n.nombre), pas de :.2f en dur
+        def nb(cle):
+            return i18n.nombre(w[cle].value(), 2)
+        lit = nb('ep_lit_pose')
+        auto_eu_ep = self._chk_auto_eu_ep.isChecked()
+        auto_aep = self._chk_auto_aep.isChecked()
+        manuel = dict(
+            ceu=nb('larg_cond_eu'), cep=nb('larg_cond_ep'),
+            beu=nb('larg_branch_eu'), bep=nb('larg_branch_ep'),
+            cae=nb('larg_cond_aep'), bae=nb('larg_branch_aep'))
+        if not (auto_eu_ep or auto_aep):
+            return i18n.tr('qc_resume_cubature', lit=lit, **manuel)
+        # Au moins un bloc en mode fascicule : chaque bloc dit son mode (auto
+        # avec son blindage, ou largeurs saisies) pour que le résumé reste complet.
+        if auto_eu_ep:
+            ep = i18n.nombre(w['ep_blindage_eu_ep'].value(), 2)
+            partie_eu_ep = i18n.tr('rap_par_larg_auto', ep=ep)
+        else:
+            partie_eu_ep = i18n.tr('qc_resume_larg_eu_ep', **manuel)
+        if auto_aep:
+            ep = i18n.nombre(w['ep_blindage_aep'].value(), 2)
+            partie_aep = i18n.tr('rap_par_larg_auto_aep', ep=ep)
+        else:
+            partie_aep = i18n.tr('qc_resume_larg_aep', **manuel)
+        return i18n.tr('qc_resume_cubature_auto', lit=lit,
+                       details=f"{partie_eu_ep}, {partie_aep}")
 
 
 class RemblaiConfigWidget(QWidget):
     """Onglet 'Remblai' : matériaux et épaisseurs de remblai/chaussée."""
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, depuis_projet=True):
+        """depuis_projet=False : part des seuls réglages du poste (voir
+        CubatureConfigWidget)."""
         super().__init__(parent)
+        self._depuis_projet = depuis_projet
         self._remblai_widgets = {}
         self._remblai_mat = {}
         self._remblai_cb = {}
@@ -804,7 +1295,7 @@ class RemblaiConfigWidget(QWidget):
         return data
 
     def load_settings(self):
-        gs = QgsSettings()
+        gs = _LecteurCubature(utiliser_projet=self._depuis_projet)
         p = "CanaPlan/cubature"
         for key, widget in self._remblai_widgets.items():
             defaults = {
@@ -832,16 +1323,26 @@ class RemblaiConfigWidget(QWidget):
             widget.setChecked(gs.value(f"{p}/{key}", defaults.get(key, False), bool))
         self._ep_lit_pose = gs.value(f"{p}/ep_lit_pose", 0.10, float)
         self._refresh_schema()
+        # Référence pour « seulement_modifie » (voir save_settings)
+        self._valeurs_chargees = self.valeurs()
 
-    def save_settings(self):
-        gs = QgsSettings()
-        p = "CanaPlan/cubature"
-        for key, widget in self._remblai_widgets.items():
-            gs.setValue(f"{p}/{key}", widget.value())
-        for key, widget in self._remblai_mat.items():
-            gs.setValue(f"{p}/{key}", widget.currentText())
-        for key, widget in self._remblai_cb.items():
-            gs.setValue(f"{p}/{key}", widget.isChecked())
+    def valeurs(self):
+        """Valeurs affichées, par clé de stockage (types de get_cubature_config)."""
+        v = {key: w.value() for key, w in self._remblai_widgets.items()}
+        v.update({key: w.currentText() for key, w in self._remblai_mat.items()})
+        v.update({key: w.isChecked() for key, w in self._remblai_cb.items()})
+        return v
+
+    def save_settings(self, projet=True, poste=False, seulement_modifie=False):
+        """Voir CubatureConfigWidget.save_settings."""
+        v = self.valeurs()
+        if projet:
+            ecrire_cubature_projet(
+                {k: x for k, x in v.items()
+                 if not seulement_modifie
+                 or self._valeurs_chargees.get(k) != x})
+        if poste:
+            _ecrire_poste(v)
 
     def summary(self):
         cb = self._remblai_cb

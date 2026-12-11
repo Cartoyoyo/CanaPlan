@@ -118,6 +118,10 @@ class InsertRegardTool(QgsMapToolEmitPoint):
         self._split_conduite(conduite_layer, best_feat, best_proj,
                              couches.get('branchement'))
 
+        # Pentes et cotes de piquage recalculées sur les deux morceaux
+        from .calc_pentes import recalc_apres_edition
+        recalc_apres_edition(couches)
+
         # Nettoyer l'indicateur
         self.snap_cross.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self.snap_line.reset(QgsWkbTypes.GeometryType.LineGeometry)

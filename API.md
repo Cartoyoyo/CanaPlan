@@ -4,7 +4,7 @@ LECTEUR VISÉ : agent. Document optimisé pour la décision, pas pour la lecture
 suivie. Ordre imposé : §0 procédure → §1 règles → §2 recettes. Les §3 et
 suivants sont consultés à la demande, jamais lus en entier.
 
-MODULE : `CanaPlan.tools.api`. 51 verbes publics, 8 recettes. Pilote le plugin
+MODULE : `CanaPlan.tools.api`. 52 verbes publics, 8 recettes. Pilote le plugin
 sans ouvrir aucune fenêtre. Aucune logique métier propre : tout est délégué aux
 outils du plugin, donc le résultat est identique au geste manuel (snapping,
 topologie, valeurs par défaut comprises).
@@ -307,6 +307,7 @@ mention des sources OSM / Esri.
 | `implanter_regards(axe, entraxe_max=50.0, tol_axe=0.5)` | Abscisses des regards, sans dessiner. |
 | `tracer_conduite(reseau, axe=None, points=None, entraxe_max=50.0, tol_axe=0.5, vider=False, diametre=None, materiau=None)` | Conduite + regards. |
 | `creer_branchements(reseau, distance_max=10.0, couche_bati="PCI - Bati", vider=False, diametre=None, materiau=None, couche_parcelles="PCI - Parcelles", front_min=1.0, ecart_min=1.0, garde_regard=0.5, ecart_reseau=1.0, branchement_min=0.1)` | Un branchement centré par bâtiment riverain, jusqu'à la limite de parcelle, à `ecart_reseau` des branchements des autres réseaux. Branchement de moins de `branchement_min` écarté (cause dans `batis_ecartes`). Si l'écart pousse le rayon hors de la parcelle, le piquage revient au centre du front (bâtiment listé dans `ecart_non_tenu`) plutôt que de perdre le branchement. AEP + `vider=True` : les robinets de branchement orphelins sont supprimés. |
+| `tracer_branchement_libre(reseau, points, cote_piquage=None, diametre=None, materiau=None)` | Branchement NON RACCORDÉ : sans piquage sur une conduite (réseau existant mal connu, antenne). `points` : au moins 2 points `[x, y]` ; le dernier reçoit le tabouret (EU/EP) ou le terminal (AEP) ; aucun robinet en AEP. `id_conduite` et `pk_debut` restent vides, `sens` vaut `libre -> ouvrage`. `cote_piquage` facultative (m NGF). Rend `id`, `longueur`. |
 | `branchements_auto(reseau, conduites=None, mode="parcelle", cote="deux", distance_max=10.0, apercu=False, diametre=None, materiau=None)` | Magic Box : un branchement par parcelle (`parcelle`), bâtiment (`bati`) ou adresse BAN (`numero`) riveraine des conduites `conduites` (fid, None = toutes), des deux côtés ou d'un seul (`gauche` / `droite`, sens de numérisation). Cibles déjà raccordées ignorées ; piquage tenu à 1 m d'un branchement d'un autre réseau sur la même façade ; branchement de moins de 0,10 m écarté. `apercu=True` : propositions sans écriture. Rend `propositions`, `ecartes` (cible, cause), `avertissements` (couche de fond chargée sur une autre zone que les tronçons), `faits`, `echecs`. |
 | `inserer_regard(point, reseau=None)` | Insère un regard et coupe la conduite. En AEP, le nœud créé est sans type (coude) : utiliser `appareil_aep`. |
 | `supprimer(reseau, role, ids)` | Suppression brute par identifiant. |
@@ -356,6 +357,21 @@ branchement de 0,29 m, qui reste tracé : relever le seuil pour l'écarter.
 pas défaut. Échecs listés dans `echecs`, pas levés. `couche_bati` n'est qu'un
 nom de couche : toute couche de polygones du projet convient.
 
+**Branchement non raccordé.** Même tracé à la main : dans l'outil Branchement,
+touche `L` avant le premier clic (un clic sur une conduite reste un piquage
+normal). La marque est la valeur `libre -> ouvrage` du champ `sens`, présent sur
+toutes les couches : pas de champ à ajouter, et `id_conduite` vide seul ne suffit
+pas (un branchement normal dont la conduite a disparu doit rester réattachable).
+Les autres outils le tolèrent : `rattacher_branchements` et l'outil Déplacer ne
+l'accrochent jamais à une conduite ; `verifier` / `controler_branchements` le
+rendent à part dans `non_raccordes` (information, pas une anomalie) ; la
+cubature retient la profondeur du tabouret au départ ; les profils l'ignorent ;
+StaR-Eau et DXF l'exportent comme un branchement (sans `ref_canalisation`).
+Rendu : petit cercle creux au point de départ. **Limite** : rien ne le raccorde
+automatiquement si une conduite est tracée ou déplacée sous son départ. Pour le
+raccorder : outil Déplacer, piquage glissé sur la conduite (la marque est
+retirée), ou `sens` remis à `piquage -> ouvrage` avec `id_conduite` / `pk_debut`.
+
 `supprimer` est brute volontairement. Contrôler après coup par
 `recalculer_pentes()` puis `verifier()`.
 
@@ -366,8 +382,9 @@ nom de couche : toute couche de polygones du projet convient.
 | `saisir(reseau, role, valeurs, ou=None)` | Écrit des attributs en masse. |
 | `extremites(reseau, pres_de=None)` | Rend `amont`, `aval`, `amont_fid`, `aval_fid`, `nommes`, `repere`. `pres_de` = nom de voie, `[x, y]` L93 ou `QgsGeometry`. |
 | `tn_mnt(reseau, roles=('regard','tabouret'), ecraser=True)` | TN depuis le MNT IGN : LiDAR HD si la dalle existe, RGE ALTI sinon. Source rendue ouvrage par ouvrage. |
-| `renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1, de=None, vers=None)` | Amont → aval. EU/EP : retourne les conduites dessinées à contre-sens (`conduites_retournees`). En AEP : un compteur par type d'appareil (`V01`, `RB01`, `PI01`…) à partir de `depart`, préfixes ignorés ; coudes, tés, réductions, bouchons et raccordements non numérotés. |
+| `renumeroter(reseau, prefixe_regard=None, prefixe_tabouret=None, depart=1, de=None, vers=None, piquages=True, prefixe_piquage=None)` | Amont → aval. EU/EP : retourne les conduites dessinées à contre-sens (`conduites_retournees`) et numérote les piquages (`P01`…, champ `piquage` du branchement, même ordre que les tabourets ; `piquages=False` pour les laisser ; clé `piquages` du retour). En AEP le piquage est le robinet de branchement (`RB01`), pas de champ à part. En AEP : un compteur par type d'appareil (`V01`, `RB01`, `PI01`…) à partir de `depart`, préfixes ignorés ; coudes, tés, réductions, bouchons et raccordements non numérotés. |
 | `appareil_aep(point, type_appareil)` | AEP : donne le type au nœud sous `point` (QgsPointXY ou `[x, y]`), ou insère un nœud sur la conduite la plus proche (≤ 5 m) et la coupe ; le nœud inséré reçoit TN, fil d'eau et profondeur interpolés (`cotes`). Types : `vanne`, `robinet_branchement`, `ventouse`, `vidange`, `poteau_incendie`, `bouche_incendie`, `reducteur_pression`, `compteur`, `raccordement_existant`, `te`, `reducteur_dn`, `coude`, `bouchon`. |
+| `equipement_ep(point, type_equipement)` | EP : donne un type d'ouvrage au regard EP sous `point` (QgsPointXY ou `[x, y]`), ou insère un regard sur le collecteur le plus proche (≤ 5 m) et le coupe. L'équipement reste un regard (cotes, profils, cubature inchangés), seul le symbole change (champ `type`, NULL = regard de visite). Types : `regard`, `grille_avaloir`, `grille_circulaire`, `avaloir` (bouche d'égout), `avaloir_selectif`, `caniveau_grille`. |
 | `couverture_aep(couverture=None)` | AEP : fil d'eau = TN − couverture − DN et profondeur = TN − fil d'eau, sur tous les nœuds et compteurs qui ont un TN. `None` = couverture de la Configuration rapide (1,00 m). |
 | `caler_cotes(reseau, tn=None, ancrage=None, pente=None, tabourets=None)` | TN, profondeurs, fils d'eau. |
 | `recalculer_pentes(reseau="EU", tolerance=0.05)` | Pentes depuis les fils d'eau. |
@@ -376,8 +393,8 @@ nom de couche : toute couche de polygones du projet convient.
 `saisir` ne recalcule PAS les champs dérivés : enchaîner `caler_cotes()` ou
 `recalculer_pentes()`.
 
-`renumeroter` : préfixes par défaut `REU` / `EU-BRCHT` (EU), `REP` / `EP-BRCHT`
-(EP), format `%02d`. Sans `de`/`vers`, les deux extrémités sont prises, le nord
+`renumeroter` : préfixes par défaut `REU` / `EU-BRCHT` / `P` (EU), `REP` / `EP-BRCHT` / `P`
+(EP), format `%02d`. Étiquettes des piquages : `etiquettes(visibilite={'piquage': False})` les masque, `champs={'piquage': {'numero': True, 'cote_piquage': True}}` ajoute la cote (« P01 — Z 98,45 »). Sans `de`/`vers`, les deux extrémités sont prises, le nord
 comme amont.
 
 `caler_cotes` — LES QUATRE PARAMÈTRES SONT OPTIONNELS. Comportement selon ce
@@ -412,7 +429,9 @@ absents, plus un `conseil`.
 |---|---|
 | `styles(reseau="EU")` | Symbologie (EU rouge, EP bleu). |
 | `etiquettes(reseau="EU", roles=None, taille=None, unite=None, champs=None, visibilite=None, forcer_toutes=None, echelle_min=None, echelle=None)` | Moteur d'étiquettes. |
-| `config(defauts=None, cubature=None)` | Lit ou modifie les défauts. |
+| `config(defauts=None, cubature=None, defaut_poste=False)` | Lit ou modifie les défauts. `cubature` écrit dans le **projet ouvert** (noms de `config()["cubature"]` : `largeur_conduite_eu`, `largeur_auto_eu_ep`, `ep_blindage_aep`, `ep_enrobage`, `materiau_remblai`, `chaussee_inf`..., ou clés courtes `larg_cond_eu`...) ; anciennes `largeur_auto` / `ep_blindage` = les deux blocs ; clé ou valeur invalide : refus, rien n'est écrit. `defaut_poste=True` écrit aussi dans les réglages du poste (valeurs par défaut des nouveaux projets). Le retour donne les valeurs relues (`get_cubature_config`). |
+
+**Réglages de cubature par projet.** Largeurs de tranchée, blindage, lit de pose, enrobage, matériaux et chaussées (les 21 clés de `config()["cubature"]`) appartiennent au projet. Le projet ouvert fait foi (propriétés de projet, portée `CanaPlan_cubature`) ; toute clé absente vient des réglages du poste, qui restent les valeurs par défaut des nouveaux projets. Le `.bet` garde le bloc `cubature` à chaque enregistrement, dès que le projet a des réglages propres ; un `.bet` sans bloc (ancien) suit les réglages du poste. Ouvrir un `.bet` remplace les réglages du projet précédent. L'assistant « Nouveau projet » écrit ses choix dans le projet créé **et** dans les réglages du poste. Dans la fenêtre Configuration, une case (décochée) « Utiliser aussi comme réglages par défaut pour les nouveaux projets » copie les réglages vers le poste. La fenêtre Cubature indique « Réglages du projet » ou « Réglages du poste ».
 
 | `unite` | Sens | Exige |
 |---|---|---|
@@ -436,8 +455,43 @@ Retour = état obtenu, pas arguments reçus. Rôle inconnu → lève.
 |---|---|
 | `cubature(reseau="EU", reglages=None)` | Déblais, lit de pose, remblai : détail + totaux. |
 | `coupe_type(reseau="EU", dossier=None, reglages=None)` | Coupe type de tranchée (PDF) + statistiques. |
+| `croisements(seuil=0.20, reseaux=None, meme_reseau=False, tiers=False, epaisseur_paroi=0.0, carte=False)` | Croisements 2D entre conduites/branchements de réseaux différents (EU/EP/AEP) + distance verticale libre, triés par `dz` croissant. |
+
+`croisements` : `dz` = génératrice inférieure du dessus − génératrice
+supérieure du dessous (m ; négatif = conflit). Cotes = fil d'eau interpolé à
+l'abscisse du croisement ; génératrice supérieure = FE + DN/1000 (+ paroi si
+`epaisseur_paroi`). Statut : `conflit` (dz < 0), `insuffisant` (dz < `seuil`,
+0,20 m par défaut : à confirmer selon le cahier des charges), `ok`, `inconnue`
+(cote ou DN manquant, ou réseau tiers DT-DICT avec `tiers=True`). Chaque
+élément : `x`, `y`, `a`/`b` (`reseau`, `role`, `id`, `nom`, `dn`, `fe`,
+`gen_inf`, `gen_sup`), `dessus` (`'a'` ou None), `dz`, `ecart_fe`, `statut`,
+`raison`. `carte=True` recrée la couche mémoire « Croisements réseaux ».
 
 `reglages` surcharge sans modifier durablement.
+
+Largeur de tranchée automatique, par réseau (défaut : `False`, largeurs
+saisies) : `reglages={'largeur_auto_eu_ep': True}` (EU et EP, fascicule 70-I)
+et/ou `reglages={'largeur_auto_aep': True}` (AEP, fascicule 71). L'ancienne clé
+`largeur_auto` reste acceptée : elle vaut les deux à la fois. Chaque tronçon et
+branchement reçoit la largeur minimale du CCTG v4.01 (§ 6.7.4) : fascicule 70-I
+tableau 11 en EU/EP (gravitaire), fascicule 71 tableau 2 en AEP (sous
+pression). Les deux tableaux ont les mêmes valeurs : largeur entre blindages =
+Dext + L, Dext = diamètre extérieur (fonte ductile : table NF EN 545 selon le
+DN), L selon la profondeur h du fond de fouille maximale du tronçon (colonne
+blindée si h ≥ 1,30 m, sinon non blindée L'). Largeur d'excavation (celle de
+tous les volumes et de la colonne Largeur) = largeur entre blindages + 2 ×
+épaisseur du blindage du bloc (m, défaut `0.10`) : `ep_blindage_eu_ep` (EU/EP)
+et `ep_blindage_aep` (AEP). L'ancienne clé `ep_blindage` seule vaut pour les
+deux ; une clé explicite l'emporte. Ajout seulement quand la colonne blindée est
+utilisée (h ≥ 1,30 m) ; une épaisseur à `0` redonne la largeur des fascicules. Le
+total est arrondi au centimètre supérieur. Les largeurs saisies du réseau coché
+sont alors ignorées (sauf si ni diamètre ni profondeur ne sont connus : repli
+sur la largeur saisie). Application aux branchements = interprétation (les
+fascicules ne les citent pas). La table unique est en tête de
+`tools/calc_cubature.py` (`F71_TABLEAU_2`, `F71_PROF_BORNES`,
+`DEXT_FONTE_DUCTILE`).
+Même option pour `coupe_type` (largeur pour le diamètre le plus fréquent et la
+profondeur moyenne).
 
 ### 3.9 Sorties
 

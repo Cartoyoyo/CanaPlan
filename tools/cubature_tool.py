@@ -232,8 +232,12 @@ class CubatureTool(QgsMapTool):
                         results.append(res)
 
             if self.opts.get('branchements', True) and branchement_layer and not sip.isdeleted(branchement_layer):
-                # Conduite IDs capturées
-                conduit_ids = {r['id'] for r in results if r.get('type') == 'Conduite'}
+                # Conduites capturées DE CE RÉSEAU : les id_conduite repartent
+                # de 1 dans chaque couche, un filtre sur tous les réseaux
+                # rattacherait à l'axe les branchements EP/AEP d'id 1.
+                conduit_ids = {r['id'] for r in results
+                               if r.get('type') == 'Conduite'
+                               and r.get('reseau') == reseau}
 
                 # Index tabourets
                 t_pts = {}
@@ -324,7 +328,12 @@ class CubatureTool(QgsMapTool):
 
     def _jeux(self):
         """[(réseau, couches)] des réseaux présents : EU, EP, AEP."""
-        jeux = [('EU', self.couches_eu), ('EP', self.couches_ep)]
+        jeux = []
+        # EU/EP peuvent manquer (projet AEP seul) : on les saute
+        if self.couches_eu:
+            jeux.append(('EU', self.couches_eu))
+        if self.couches_ep:
+            jeux.append(('EP', self.couches_ep))
         if self.couches_aep:
             jeux.append(('AEP', self.couches_aep))
         return jeux

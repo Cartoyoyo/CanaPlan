@@ -272,6 +272,11 @@ class DrawConduiteTool(QgsMapToolEmitPoint):
 
     def _reset(self):
         """Termine le tracé en cours, prêt pour un nouveau."""
+        if self.conduite_ids and not self._differer_ecriture:
+            # Tronçons raccordés à des regards existants : pentes à jour
+            from .calc_pentes import recalc_apres_edition
+            recalc_apres_edition({'conduite': self.conduite_layer,
+                                  'regard': self.regard_layer})
         QToolTip.hideText()
         self.rubber.reset(QgsWkbTypes.GeometryType.LineGeometry)
         self.last_point = None

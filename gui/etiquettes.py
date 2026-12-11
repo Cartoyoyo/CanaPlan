@@ -145,6 +145,7 @@ _PRIORITY = {
     'tabouret':    9,
     'conduite':    6,
     'branchement': 4,
+    'piquage':     7,
 }
 
 # Champs de position et de visibilité stockés dans la couche
@@ -155,6 +156,37 @@ LBL_ROT     = 'lbl_rot'       # rotation en degrés (étiquettes de ligne éping
 
 _POINT_ROLES = ('regard', 'tabouret')
 _LINE_ROLES  = ('conduite', 'branchement')
+
+# Piquage (EU/EP) : le point où le branchement part de sa conduite mère. Il
+# n'a pas d'objet propre, c'est le 1er sommet du branchement ; son numéro vit
+# dans ce champ texte du branchement et son étiquette est une règle de plus de
+# l'étiquetage de la couche branchement (géométrie générée start_point).
+CHAMP_PIQUAGE = 'piquage'
+# Variable de projet (0 = masqué), une par réseau : la famille « Piquages »
+# se masque sans toucher à l'étiquetage des branchements, et ne dépend pas des
+# reconstructions de règles (taille, champs).
+_VAR_PIQUAGES = 'canaplan_etiq_piquages_'
+
+
+def _var_piquages(reseau):
+    return _VAR_PIQUAGES + str(reseau)
+
+
+def _a_piquages(reseau, role):
+    """Vrai pour la couche branchement d'un réseau gravitaire. En AEP le
+    piquage est le robinet de branchement, déjà étiqueté (famille Robinets)."""
+    return role == 'branchement' and reseau in ('EU', 'EP')
+
+
+def ensure_champ_piquage(layer):
+    """Ajoute le champ texte `piquage` à une couche branchement qui ne l'a
+    pas (projet antérieur à la fonction) sans toucher aux données."""
+    if layer is None or layer.fields().indexFromName(CHAMP_PIQUAGE) >= 0:
+        return
+    from qgis.core import QgsField as _F
+    from qgis.PyQt.QtCore import QMetaType as _M
+    layer.dataProvider().addAttributes([_F(CHAMP_PIQUAGE, _M.Type.QString)])
+    layer.updateFields()
 
 # Clé de projet du forçage d'affichage. Remplace le flag global UseAllLabels
 # du moteur, qui forçait aussi les étiquettes des fonds BAN / noms de rue /
@@ -270,6 +302,21 @@ def _variable_active(nom):
 def get_etiquettes_regards_compteur():
     """True si les étiquettes des regards de comptage AEP sont affichées."""
     return _variable_active(VAR_ETIQ_REGARDS_CPT)
+
+
+def reinitialiser_filtres_aep():
+    """Remet à 1 les variables de projet qui filtrent les étiquettes AEP
+    (compteurs, regards de comptage, robinets de branchement).
+
+    À appeler quand tout est réaffiché d'un bloc : sans cela, une famille
+    masquée auparavant dans la gestion d'affichage restait filtrée alors que
+    la couche était rallumée — les compteurs AEP n'avaient plus d'étiquette.
+    """
+    from qgis.core import QgsExpressionContextUtils, QgsProject
+    projet = QgsProject.instance()
+    for nom in (VAR_ETIQ_COMPTEURS, VAR_ETIQ_REGARDS_CPT, VAR_ETIQ_ROBINETS,
+                _var_piquages('EU'), _var_piquages('EP')):
+        QgsExpressionContextUtils.setProjectVariable(projet, nom, 1)
 
 
 def _maj_filtre(layer, reseau, role):
@@ -427,7 +474,7 @@ def _line_text_format(reseau, role, size=LABEL_SIZE_MAP_UNITS,
 
 def _make_line_labeling(reseau, role, expression, size=LABEL_SIZE_MAP_UNITS,
                         unit=Qgis.RenderUnit.MapUnits,
-                        min_scale=LABEL_MIN_SCALE):
+                        min_scale=LABEL_MIN_SCALE, piquage_expression=None):
     """Rule-based labeling des lignes (conduites et branchements) :
       - règle 1 (lbl_x IS NULL)     : Curved auto, le texte suit la ligne.
       - règle 2 (lbl_x IS NOT NULL) : OverPoint épinglé à lbl_x/lbl_y avec
@@ -491,7 +538,67 @@ def _make_line_labeling(reseau, role, expression, size=LABEL_SIZE_MAP_UNITS,
     root = QgsRuleBasedLabeling.Rule(None)
     root.appendChild(rule_auto)
     root.appendChild(rule_pin)
+    if piquage_expression and _a_piquages(reseau, role):
+        rule_piq = _regle_piquage(reseau, piquage_expression, size, unit,
+                                  min_scale)
+        if rule_piq is not None:
+            root.appendChild(rule_piq)
     return QgsRuleBasedLabeling(root)
+
+
+def _regle_piquage(reseau, expression, size, unit, min_scale):
+    """Règle d'étiquette des piquages, ancrée sur le 1er sommet du branchement.
+
+    Même habillage que les ouvrages ponctuels (fond blanc, cadre, ligne de
+    rappel, décalage) : on part des réglages d'un étiquetage de point et on
+    ne change que ce qui tient au support — géométrie générée, pas de
+    position épinglée (lbl_x / lbl_y sont ceux de l'étiquette de LIGNE du
+    branchement), affichage commandé par la variable de la famille.
+    Pas de règle sur les branchements sans numéro : un projet qui n'a jamais
+    été renuméroté n'affiche rien de plus.
+    """
+    padding = size * (LABEL_PADDING_MAP_UNITS / LABEL_SIZE_MAP_UNITS)
+    base = _make_point_labeling(reseau, 'piquage', expression, size, unit,
+                                padding, min_scale)
+    pal = QgsPalLayerSettings(base.settings())
+    pc = pal.dataDefinedProperties()
+    pc.setProperty(QgsPalLayerSettings.Property.PositionX, QgsProperty())
+    pc.setProperty(QgsPalLayerSettings.Property.PositionY, QgsProperty())
+    pc.setProperty(QgsPalLayerSettings.Property.Show, QgsProperty.fromExpression(
+        f'coalesce(@{_var_piquages(reseau)}, 1) = 1'))
+    pal.setDataDefinedProperties(pc)
+    pal.geometryGenerator = 'start_point($geometry)'
+    pal.geometryGeneratorEnabled = True
+    try:
+        pal.geometryGeneratorType = Qgis.GeometryType.Point
+    except AttributeError:
+        from qgis.core import QgsWkbTypes
+        pal.geometryGeneratorType = QgsWkbTypes.GeometryType.PointGeometry
+    rule = QgsRuleBasedLabeling.Rule(pal)
+    rule.setFilterExpression(f'"{CHAMP_PIQUAGE}" IS NOT NULL AND "{CHAMP_PIQUAGE}" <> \'\'')
+    rule.setDescription(i18n.tr('et_regle_piquage'))
+    return rule
+
+
+def _est_regle_piquage(pal):
+    """Reconnaît la règle des piquages à sa géométrie générée (et non à sa
+    description, traduite)."""
+    try:
+        return bool(pal.geometryGeneratorEnabled) and \
+            'start_point' in (pal.geometryGenerator or '')
+    except AttributeError:
+        return False
+
+
+def _piquage_courant(labeling):
+    """Expression de la règle des piquages d'un étiquetage de branchement, ou None."""
+    if not isinstance(labeling, QgsRuleBasedLabeling):
+        return None
+    for rule in labeling.rootRule().children():
+        s = rule.settings()
+        if s is not None and _est_regle_piquage(s):
+            return s.fieldName
+    return None
 
 
 def _line_current_settings(labeling):
@@ -702,8 +809,12 @@ def apply_etiquettes(layer, role, reseau=None, size=None, unit=None,
     if role in _LINE_ROLES:
         # Rule-based : auto curviligne tant que l'étiquette n'a pas été
         # déplacée, épinglée et orientée dès qu'elle l'a été.
+        piq = None
+        if _a_piquages(reseau, role):
+            ensure_champ_piquage(layer)
+            piq = _expression('piquage', reseau)
         labeling = _make_line_labeling(reseau, role, _expression(role, reseau),
-                                       size, unit, min_scale)
+                                       size, unit, min_scale, piq)
     else:
         labeling = _make_point_labeling(reseau, role, _expression(role, reseau),
                                         size, unit, padding, min_scale)
@@ -740,8 +851,10 @@ def _clear_legacy_engine_flag():
         errlog.ignored(_err, "etiquettes._clear_legacy_engine_flag:545")
 
 
-def _mutate_pal(labeling, func):
+def _mutate_pal(labeling, func, sauf_piquage=False):
     """Renvoie un nouveau labeling où func(pal) a été appliqué à chaque règle.
+
+    sauf_piquage : laisse intacte la règle des piquages (voir _regle_piquage).
 
     Rien n'est modifié en place : Rule.settings() rend le pointeur interne de
     la règle, donc le muter puis le réinjecter par setSettings() ferait
@@ -755,7 +868,10 @@ def _mutate_pal(labeling, func):
             if src is None:
                 continue
             pal = QgsPalLayerSettings(src)
-            func(pal)
+            # Les piquages ont leur propre famille d'affichage : masquer les
+            # branchements ne doit pas les éteindre (ni l'inverse).
+            if not (sauf_piquage and _est_regle_piquage(pal)):
+                func(pal)
             new_rule = QgsRuleBasedLabeling.Rule(pal)
             new_rule.setFilterExpression(rule.filterExpression())
             new_rule.setDescription(rule.description())
@@ -825,7 +941,8 @@ def definir_visibilite(layer, role, visible):
     if role in _LINE_ROLES and layer.labeling() is not None:
         def _texte(pal, v=bool(visible)):
             pal.drawLabels = v
-        layer.setLabeling(_mutate_pal(layer.labeling(), _texte))
+        layer.setLabeling(_mutate_pal(layer.labeling(), _texte,
+                                      sauf_piquage=True))
         layer.setLabelsEnabled(True)
     else:
         layer.setLabelsEnabled(bool(visible))
@@ -841,32 +958,51 @@ def etiquettes_visibles(layer):
     return pal is None or bool(pal.drawLabels)
 
 
+def definir_visibilite_piquages(reseau, visible):
+    """Affiche ou masque la famille « Piquages » d'un réseau gravitaire.
+    Variable de projet lue par le filtre d'affichage de la règle : rien à
+    reconstruire, donc rien que les rebâtissages d'étiquetage puissent défaire."""
+    from qgis.core import QgsExpressionContextUtils, QgsProject
+    QgsExpressionContextUtils.setProjectVariable(
+        QgsProject.instance(), _var_piquages(reseau), 1 if visible else 0)
+
+
 def apply_label_display_prefs(plugin, visibility, robinets=None, regards_compteur=None):
     """Applique la visibilité des étiquettes par réseau et par rôle.
 
     visibility : {reseau: {role: bool}}  — True = étiquettes activées ;
-                 en AEP, 'tabouret' = compteurs hors regards de comptage
+                 en AEP, 'tabouret' = toute la couche des compteurs
+                 (regards compteurs et extrémités libres)
     robinets   : étiquettes des robinets de branchement AEP (None = inchangé)
-    regards_compteur : étiquettes des regards de comptage AEP (None = inchangé)
+    regards_compteur : ignoré, gardé pour les .bet et scripts existants.
+                 Les regards de comptage avaient leur propre case, et la case
+                 « Compteurs » ne visait que les extrémités libres : décocher
+                 « Compteurs » laissait les compteurs RC affichés. Une seule
+                 case commande désormais toute la couche.
     """
     from qgis.core import QgsExpressionContextUtils, QgsProject
     if robinets is not None:
         set_etiquettes_robinets(plugin, robinets)
     reseaux = _reseaux(plugin)
-    reg = get_etiquettes_regards_compteur() if regards_compteur is None else bool(regards_compteur)
     if 'AEP' in reseaux:
         cpt = visibility.get('AEP', {}).get('tabouret', True)
         projet = QgsProject.instance()
+        # Les deux filtres suivent la case unique : un .bet ancien qui avait
+        # masqué un seul des deux types retrouve un état cohérent.
         QgsExpressionContextUtils.setProjectVariable(projet, VAR_ETIQ_COMPTEURS, 1 if cpt else 0)
-        QgsExpressionContextUtils.setProjectVariable(projet, VAR_ETIQ_REGARDS_CPT, 1 if reg else 0)
+        QgsExpressionContextUtils.setProjectVariable(projet, VAR_ETIQ_REGARDS_CPT, 1 if cpt else 0)
         _maj_filtre(plugin._get_couches('AEP').get('tabouret'), 'AEP', 'tabouret')
     for reseau in reseaux:
         couches = plugin._get_couches(reseau)
         for role, layer in couches.items():
             enabled = visibility.get(reseau, {}).get(role, True)
-            if reseau == 'AEP' and role == 'tabouret':
-                enabled = enabled or reg      # même couche : compteurs et regards de comptage
             definir_visibilite(layer, role, enabled)
+        # Clé absente (script, .bet ancien) : l'état courant est conservé.
+        if reseau in ('EU', 'EP') and 'piquage' in visibility.get(reseau, {}):
+            definir_visibilite_piquages(reseau, visibility[reseau]['piquage'])
+        layer_br = couches.get('branchement')
+        if layer_br is not None and reseau in ('EU', 'EP'):
+            layer_br.triggerRepaint()
 
 
 def get_label_display_prefs(plugin):
@@ -878,6 +1014,8 @@ def get_label_display_prefs(plugin):
                          for role, layer in couches.items()}
         if reseau == 'AEP' and 'tabouret' in prefs[reseau]:
             prefs[reseau]['tabouret'] = prefs[reseau]['tabouret'] and _variable_active(VAR_ETIQ_COMPTEURS)
+        if reseau in ('EU', 'EP'):
+            prefs[reseau]['piquage'] = _variable_active(_var_piquages(reseau))
     return prefs
 
 
@@ -919,9 +1057,13 @@ def apply_label_size_all(plugin, mode, value, min_scale=None):
                 # l'état avant, changer la taille réaffichait les étiquettes
                 # masquées (branchements EU/EP après `habiller`).
                 visibles = etiquettes_visibles(layer)
+                piq = None
+                if _a_piquages(reseau, role):
+                    ensure_champ_piquage(layer)
+                    piq = _piquage_courant(labeling) or _expression('piquage', reseau)
                 layer.setLabeling(
                     _make_line_labeling(reseau, role, expression, value, unit,
-                                        scale))
+                                        scale, piq))
                 if not visibles:
                     definir_visibilite(layer, role, False)
                 layer.triggerRepaint()
@@ -1007,6 +1149,8 @@ def build_expression(role, active_fields=None, reseau=None):
     reseau        : 'AEP' ajoute en tête la classe de l'ouvrage (nœud ou
                     compteur), sauf si le champ 'type' est décoché.
     """
+    if role == 'piquage':
+        return _expression_piquage(active_fields)
     order = _ROLE_FIELD_ORDER.get(role, [])
     parts = []
     if (reseau == 'AEP' and role in ('regard', 'tabouret')
@@ -1034,6 +1178,22 @@ def build_expression(role, active_fields=None, reseau=None):
     sep = _SEP.get(role, "' | '")
     joined = (', ' + sep + ', ').join(parts)
     return f"concat({joined})"
+
+
+def _expression_piquage(active_fields=None):
+    """« P01 » et, en option, « P01 — Z 98,45 ». Par défaut le numéro seul :
+    la cote figure déjà sur l'étiquette du branchement."""
+    avec_num = True if active_fields is None else active_fields.get('numero', True)
+    avec_cote = False if active_fields is None else active_fields.get('cote_piquage', False)
+    cote = 'format_number("cote_piquage", 2)'
+    if avec_num and avec_cote:
+        return (f'concat("{CHAMP_PIQUAGE}", if("cote_piquage" IS NULL, \'\', '
+                f'concat(\' — Z \', {cote})))')
+    if avec_num:
+        return f'coalesce("{CHAMP_PIQUAGE}", \'\')'
+    if avec_cote:
+        return f'if("cote_piquage" IS NULL, \'\', concat(\'Z \', {cote}))'
+    return "''"
 
 
 def _expression(role, reseau=None):
@@ -1084,9 +1244,24 @@ def apply_label_fields(plugin, fields_prefs):
                 size  = cur[1] if cur else LABEL_SIZE_MAP_UNITS
                 unit  = cur[2] if cur else Qgis.RenderUnit.MapUnits
                 scale = cur[3] if cur else LABEL_MIN_SCALE
+                # La reconstruction repart de règles visibles : sans relever
+                # l'état avant, valider la gestion d'affichage réaffichait
+                # les conduites et branchements que l'utilisateur venait de
+                # masquer (apply_label_display_prefs passe juste avant).
+                visibles = etiquettes_visibles(layer)
+                piq = None
+                if _a_piquages(reseau, role):
+                    ensure_champ_piquage(layer)
+                    piq = (build_expression('piquage', fields_prefs.get('piquage'),
+                                            reseau)
+                           if fields_prefs.get('piquage') is not None
+                           else _piquage_courant(labeling)
+                           or _expression('piquage', reseau))
                 layer.setLabeling(
                     _make_line_labeling(reseau, role, expression, size, unit,
-                                        scale))
+                                        scale, piq))
+                if not visibles:
+                    definir_visibilite(layer, role, False)
                 layer.triggerRepaint()
                 continue
 

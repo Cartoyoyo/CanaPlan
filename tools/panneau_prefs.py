@@ -84,6 +84,7 @@ STRUCTURE = [
     _dossier('grp_sorties', [
         _entree('imprimer', 'config.svg'),
         _entree('profil_groupe', 'profil.svg'),
+        _entree('croisements', 'profil.svg'),
         _entree('coupe_transversale', 'profil.svg'),
         _entree('cubature', 'config.svg'),
         _entree('coupe_tranchee_composee', 'profil.svg', 'panel_coupe_tranchee_composee'),

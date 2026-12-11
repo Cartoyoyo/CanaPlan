@@ -365,10 +365,12 @@ class _QuickConfigPage(QWidget):
         self.reseau_widget = ReseauDefautWidget()
         box.addItem(self.reseau_widget, i18n.tr('wz_reseau_defaut'))
 
-        self.cubature_widget = CubatureConfigWidget()
+        # Un nouveau projet part des réglages du POSTE : le projet ouvert au
+        # moment de l'assistant (s'il y en a un) ne doit pas déteindre dessus.
+        self.cubature_widget = CubatureConfigWidget(depuis_projet=False)
         box.addItem(self.cubature_widget, i18n.tr('wz_cubature'))
 
-        self.remblai_widget = RemblaiConfigWidget()
+        self.remblai_widget = RemblaiConfigWidget(depuis_projet=False)
         box.addItem(self.remblai_widget, i18n.tr('wz_remblai'))
 
         ep_lit_spin = self.cubature_widget._cub_widgets['ep_lit_pose']
@@ -379,8 +381,11 @@ class _QuickConfigPage(QWidget):
 
     def save_settings(self):
         self.reseau_widget.save_settings()
-        self.cubature_widget.save_settings()
-        self.remblai_widget.save_settings()
+        # Double effet voulu : les choix de l'assistant vont dans le projet créé
+        # ET dans les réglages du poste, qui restent les valeurs par défaut des
+        # projets suivants.
+        self.cubature_widget.save_settings(projet=True, poste=True)
+        self.remblai_widget.save_settings(projet=True, poste=True)
 
     def summary(self):
         return "\n\n".join((
@@ -553,7 +558,12 @@ class _RecapPage(QWidget):
 
         for key, widget in self._cubature_widgets.items():
             width = config_page.cubature_widget.get_width(key)
-            widget.update_schema(width, i18n.tr(_CUBATURE_WIDTH_KEYS[key]))
+            # Mode fascicule : « selon fascicule 70-I, blindage x,xx m » à la
+            # place de la largeur saisie (inutilisée dans ce mode)
+            texte = config_page.cubature_widget.get_cote_texte(
+                key, avec_blindage=True)
+            widget.update_schema(width, i18n.tr(_CUBATURE_WIDTH_KEYS[key]),
+                                 texte)
 
         self._remblai_schema.update_schema(config_page.remblai_widget.get_schema_data())
 

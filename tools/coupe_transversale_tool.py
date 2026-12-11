@@ -227,7 +227,20 @@ class CoupeTransversaleTool(QgsMapTool):
                 if c_feat['materiau'] and (QGIS_NULL is None or c_feat['materiau'] != QGIS_NULL):
                     materiau = str(c_feat['materiau'])
 
-                width = config.get(f'largeur_conduite_{reseau.lower()}', 0.80)
+                # Mode auto (fascicule 70-I / 71) : la largeur se choisit (classe
+                # de profondeur, blindage) avec la profondeur MOYENNE du tronçon
+                # coupé, (TN-FE) aux 2 regards + lit de pose, exactement comme
+                # prof_moy de calc_cubature : coupe et métré donnent ainsi la
+                # même largeur pour une même conduite. La profondeur au point de
+                # croisement ne sert qu'au dessin (fe_inter, tn_inter). Cote d'un
+                # regard manquante : les valeurs de repli ci-dessus sont déjà
+                # appliquées (même profondeur aux deux extrémités).
+                from .calc_cubature import _largeur_tranchee
+                prof_troncon = ((tn0 - fe0) + (tn1 - fe1)) / 2.0 \
+                    + config.get('ep_lit_pose', 0.10)
+                width = _largeur_tranchee(
+                    config, reseau, 'conduite', diam_mm,
+                    prof_troncon, materiau)
 
                 crossings.append({
                     'x':         x_cut,
@@ -244,6 +257,7 @@ class CoupeTransversaleTool(QgsMapTool):
         # Cotes relatives (terrain = 0) : seulement quand rien d'autre n'est
         # coté, pour ne jamais mêler des cotes relatives et des cotes NGF.
         if aep_relatives and not crossings:
+            from .calc_cubature import _largeur_tranchee
             for c_feat, x_cut, r0, r1, dn_mm in aep_relatives:
                 materiau = ''
                 if c_feat['materiau'] and (QGIS_NULL is None or c_feat['materiau'] != QGIS_NULL):
@@ -255,7 +269,11 @@ class CoupeTransversaleTool(QgsMapTool):
                     'diam_m':    (dn_mm or 200.0) / 1000.0,
                     'materiau':  materiau,
                     'reseau':    'AEP',
-                    'width':     config.get('largeur_conduite_aep', 0.60),
+                    # Mode auto : fascicule 71 pour la profondeur relative (TN = 0)
+                    'width':     _largeur_tranchee(
+                        config, 'AEP', 'conduite', dn_mm or 200.0,
+                        0.0 - R.fe_depuis_couverture(0.0, dn_mm)
+                        + config.get('ep_lit_pose', 0.10), materiau),
                     'nom_amont': _nom_regard(r0),
                     'nom_aval':  _nom_regard(r1),
                 })

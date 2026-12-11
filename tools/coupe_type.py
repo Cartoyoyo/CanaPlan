@@ -9,7 +9,9 @@ statistiques du réseau :
 * diamètre  → le plus fréquent parmi les conduites ;
 * matériau  → le dominant parmi les conduites ;
 * profondeur → la moyenne des (TN − fil d'eau) relevés sur les regards ;
-* largeur   → celle de la configuration projet, comme partout ailleurs.
+* largeur   → celle de la configuration projet, comme partout ailleurs ;
+              en mode « largeur automatique », celle du fascicule 70-I (EU/EP)
+              ou 71 (AEP) pour ce diamètre et cette profondeur.
 
 Le dessin lui-même est délégué à CoupeTransversaleDialog, qui sait déjà
 mettre en page une liste de « crossings ». On l'instancie sans l'afficher,
@@ -96,7 +98,16 @@ def stats_reseau(couches, reseau, config):
     tn_moy   = sum(tns) / len(tns)
     prof_moy = sum(profondeurs) / len(profondeurs)
 
-    largeur = config.get(f'largeur_conduite_{reseau.lower()}', 0.80)
+    # Mode auto (fascicule 70-I en EU/EP, 71 en AEP) : la coupe type est
+    # dessinée pour le diamètre le plus fréquent et la profondeur moyenne ; la largeur se calcule pour ce
+    # même couple (+ lit de pose, comme la profondeur de fouille du calcul de
+    # cubature) pour que le dessin reste cohérent avec la coupe affichée.
+    # La largeur dessinée est la largeur d'EXCAVATION (entre blindages + 2 x
+    # épaisseur du blindage si tranchée blindée) ; le dessin n'a pas de blindage.
+    from .calc_cubature import _largeur_tranchee, largeur_auto_actif
+    largeur = _largeur_tranchee(config, reseau, 'conduite', diam_mm,
+                                prof_moy + config.get('ep_lit_pose', 0.10),
+                                materiau)
 
     return {
         'x':            0.0,
@@ -106,6 +117,7 @@ def stats_reseau(couches, reseau, config):
         'materiau':     materiau,
         'reseau':       reseau,
         'width':        largeur,
+        'largeur_auto': largeur_auto_actif(config, reseau),
         'nom_amont':    i18n.tr('exp_coupe_type', code=reseau),
         'nom_aval':     '',
         # Informations de compte rendu, ignorées par le dessin

@@ -521,6 +521,14 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
         "fonds":               fonds_entries,
     }
 
+    # Réglages de cubature du projet (largeurs, lit de pose, remblai...). Bloc
+    # absent = projet sans réglage propre : il suit les réglages du poste,
+    # comme tous les .bet d'avant ce bloc.
+    from ..gui.quick_config_widgets import bloc_cubature_projet
+    bloc_cubature = bloc_cubature_projet(project)
+    if bloc_cubature is not None:
+        bet_data["cubature"] = bloc_cubature
+
     # Rotation des sauvegardes : bak1 → bak2, bet → bak1
     bak1_path = os.path.splitext(bet_path)[0] + ".bak1"
     bak2_path = os.path.splitext(bet_path)[0] + ".bak2"
@@ -737,6 +745,13 @@ def load_projet(plugin, iface, bet_path=None):
         project.setCrs(crs_bet)
         iface.mapCanvas().setDestinationCrs(crs_bet)
     plugin.appliquer_territoire()
+
+    # Réglages de cubature du .bet. Ce chargement ne passe pas par
+    # QgsProject.clear() : on vide donc explicitement ceux du projet précédent
+    # (un .bet sans bloc suit les réglages du poste, sans reste de l'autre).
+    from ..gui.quick_config_widgets import charger_bloc_cubature
+    charger_bloc_cubature(bet_data.get('cubature'), project)
+
     layers_meta       = bet_data.get('layers', {})
     labels_state      = bet_data.get('labels', {})
     visibility_state  = bet_data.get('visibility', {})

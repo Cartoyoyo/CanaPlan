@@ -118,6 +118,42 @@ def libelle_type(code):
     return i18n.tr(cle) if cle in i18n.TR else str(code)
 
 
+# ── EP : équipements (champ `type` des regards EP) ─────────────────────────
+
+# Un équipement EP (grille, avaloir, caniveau…) est un regard de la couche
+# regard_EP : il porte la topologie, les cotes, le nom et l'étiquette comme un
+# regard. Seul le symbole change. `type` NULL (ou 'regard') = regard de visite,
+# dessiné comme avant ; EU garde sa couche sans champ `type`.
+#
+# code: (fichier SVG dans icon/ep_equipements/, taille en m ou None)
+# Symboles de l'application CanaTopo (voir icon/ep_equipements/SOURCE.md).
+# La taille est celle du CADRE du SVG (40 x 40) en unités carte : le dessin
+# n'en occupe qu'une partie. Emprise au sol visée, à valider par l'auteur :
+#   grille ~0,6 x 0,7 m   avaloir ~0,8 m   caniveau ~1,0 x 0,5 m
+EP_TYPE_REGARD = 'regard'
+EP_EQUIPEMENT_TYPES = {
+    'grille_avaloir':    ('EP_GRILLE_AVALOIR.svg',    0.95),
+    'grille_circulaire': ('EP_GRILLE_CIRCULAIRE.svg', 0.85),
+    'avaloir':           ('EP_AVALOIR.svg',           1.15),
+    'avaloir_selectif':  ('EP_AVALOIR_SELECTIF.svg',  1.15),
+    'caniveau_grille':   ('EP_CANIVEAU_GRILLE.svg',   1.45),
+}
+# Liste des choix de saisie : le regard d'abord, puis les équipements.
+EP_TYPES = (EP_TYPE_REGARD,) + tuple(EP_EQUIPEMENT_TYPES)
+
+
+def libelle_type_ep(code):
+    """Libellé traduit d'un type d'ouvrage EP (clé i18n `ep_t_<code>`)."""
+    from . import i18n
+    cle = f"ep_t_{code or EP_TYPE_REGARD}"
+    return i18n.tr(cle) if cle in i18n.TR else str(code)
+
+
+def ep_type_stocke(code):
+    """Valeur à écrire dans le champ `type` : NULL pour un regard de visite."""
+    return None if code in (None, '', EP_TYPE_REGARD) else code
+
+
 # ── AEP : altimétrie ────────────────────────────────────────────────────────
 
 COUVERTURE_DEFAUT = 1.00      # m au-dessus de la génératrice supérieure
@@ -163,6 +199,13 @@ CHAMPS_AEP = {
                  ('sym_dir', 'Double', 'Direction branchement')],
     'tabouret': [('type', 'QString', 'Type'),
                  ('sym_angle', 'Double', 'Orientation symbole')],
+}
+
+
+# EP : seul le regard porte un `type` (équipements, voir EP_EQUIPEMENT_TYPES) ;
+# ajouté à la volée aux couches regard_EP des anciens .bet (main._apply_style).
+CHAMPS_EP = {
+    'regard': [('type', 'QString', 'Type')],
 }
 
 

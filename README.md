@@ -67,6 +67,7 @@ Du relevé terrain jusqu'à la livraison, un seul outil couvre toute la chaîne 
 - [🖥️ Interface](#-interface)
 - [🗃️ Couches et attributs](#-couches-et-attributs)
 - [🎨 Symbologie](#-symbologie)
+- [🎛️ Mode d'affichage Projet / CAO](#-mode-daffichage-projet--cao)
 - [⌨️ Raccourcis clavier](#-raccourcis-clavier)
 - [📥 Import Star-DT / StaR-Elec](#-import-star-dt--star-elec-dt-dict)
 - [📤 Export StaR-Eau](#-export-star-eau-cnig--astee-v2024)
@@ -140,8 +141,8 @@ de piquage y devient une valeur calculee a partir de la pente.
 | **Profil groupe EU + EP** | Superpose les profils EU et EP sur le meme graphique. Premier clic = regard depart du reseau de reference, second clic = regard arrivee. Le second reseau est automatiquement projete sur l'axe (buffer 3 m). Nom de fichier : `{eu_dep}_{eu_arr}_{ep_dep}_{ep_arr}_PROFIL.{fmt}`. |
 | **Coupe transversale EU** | Trace un axe de coupe sur le reseau EU uniquement. Les conduites croisees sont representees en section avec TN, FE, lit de pose, enrobage, remblai et chaussee. |
 | **Coupe transversale EP** | Meme principe sur le reseau EP uniquement. |
-| **Coupe transversale des tranchees** | Trace un axe de coupe croisant les reseaux EU et EP simultanement. Genere un plan de coupe A4/A3 (**paysage par defaut**) avec : profil de coupe (tranchees empilees par largeur configuree, cotes NGF), plan de situation (couches QGIS visibles + trait de coupe), titre et cartouche. Export PDF. |
-| **Dessinateur – Coupe de tranchees composee** | Dialogue de dessin de coupes de tranchees composees (EU, EP et **AEP** — eau potable, cote a cote). Gestion de N tranches juxtaposees : reseau (EU/EP/AEP), DN, materiau, profondeur fil d'eau, ecarts gauche/droit, lit de pose, enrobage, remblai, chaussee inferieure (GB/GC) et superieure (enrobe). Apercu matplotlib temps reel avec cotes, annotations de couches et couleurs conventionnelles (EU rouge, EP bleu, AEP cyan). Export PDF et PNG (200 dpi). Les valeurs par defaut des couches de remblai heritent de la configuration rapide. Memorisation automatique des dernieres tranches saisies (QgsSettings). Necessite **matplotlib**. |
+| **Coupe transversale des tranchees** | Trace un axe de coupe croisant les reseaux EU, EP et **AEP**. Genere un **plan de coupe** A4 / A3, paysage ou portrait : les tranchees EU / EP / AEP **collees** sur une meme page, avec TN, fil d'eau et fond de fouille cotes en NGF, **epaisseur de chaque couche cotee en hauteur**, largeurs cotees, legende a droite et **cartouche** haut et bas (meme mise en page que la coupe type). **Echelle automatique** (la plus grande qui tient sur la page) ou imposee : 1/10, 1/15, 1/20, 1/25, 1/50, 1/100. Export PDF et PNG (300 dpi). Voir [la section dediee](#-coupe-transversale). |
+| **Dessinateur – Coupe de tranchees composee** | Dialogue de dessin de coupes de tranchees composees (EU, EP et **AEP** — eau potable, cote a cote). Gestion de N tranches juxtaposees : reseau (EU/EP/AEP), DN, materiau, profondeur fil d'eau, ecarts gauche/droit, lit de pose, enrobage, remblai, chaussee inferieure (GB/GC) et superieure (enrobe). **Apercu de la page entiere** (A4 / A3, paysage ou portrait) au meme style que le plan de coupe : cartouche haut et bas, epaisseurs cotees sur chaque tranche, legende a droite, echelle automatique. Export PDF et PNG (300 dpi). Les valeurs par defaut des couches de remblai heritent de la configuration rapide. Memorisation automatique des dernieres tranches saisies (QgsSettings). Necessite **matplotlib**. |
 
 ### 🚧 Cubature et Remblai
 
@@ -288,7 +289,7 @@ etiquettes*, et suit le projet `.bet`.
 | **Enregistrer sous** | Une seule boite de dialogue : choisir ou enregistrer le fichier `.bet`. |
 | **Transfert CanaTopo** | Envoie le projet a une tablette et recoit le releve au retour. Menu *Sorties & Impression*. Voir [la section dediee](#-transfert-canatopo). |
 | **Charger un projet** | Charge un fichier `.bet` (v2 ZIP ou v1 JSON legacy) et restaure les couches, etiquettes et visibilite. |
-| **Importer DXF** | Convertit un fichier DXF en couches vectorielles (points, polylignes, polygones) dans un GeoPackage. Tableau d'une ligne par calque et type d'objet (lignes, polylignes, textes, blocs, hachures…), avec couleur et nombre d'objets, tri par colonne et filtre : seuls les objets coches sont importes. Apercu du plan (molette, glisser, double-clic), systeme de coordonnees detecte, glisser-deposer du fichier. Un GeoPackage deja present n'est pas complete : le nouveau prend le suffixe `_2`. |
+| **Importer DXF** | Convertit un fichier DXF en couches vectorielles dans un GeoPackage (ou un Shapefile). Seul le DXF est accepté : un DWG doit d'abord être enregistré en DXF. **Un tableau d'une ligne par calque et par type d'objet** (ligne, polyligne, arc / cercle, courbe, texte, bloc, hachure, cote, ligne de rappel, point…), avec couleur et nombre d'objets ; tri par clic sur un en-tête, filtre, Tous / Aucun / Inverser : **seuls les objets cochés sont importés**. Aperçu du plan qui suit les cases (molette, glisser, double-clic), système de coordonnées détecté, glisser-déposer du fichier. Un GeoPackage déjà présent n'est ni complété ni écrasé : le nouveau prend le suffixe `_2`. Voir [la capture](#-importer-un-dxf). |
 | **Importer Star-DT (GML)** | Lit un ou plusieurs fichiers GML Star-DT / StaR-Elec (standard DT-DICT, reseaux enterres) et cree les couches points / polylignes / polygones correspondantes, filtrees par type d'objet. Selection multiple et glisser-deposer. Voir la section dediee ci-dessous. Sans rapport avec StaR-Eau : Star-DT decrit les reseaux pour les declarations de travaux, StaR-Eau decrit le patrimoine eau / assainissement. |
 | **Imprimer / Exporter PDF / DXF** | Fenetre unique : sorties a produire et reglages du plan au meme endroit. **Cadrage automatique** (par defaut) : on choisit le format et l'echelle, le plugin calcule le decoupage couvrant tout le reseau avec le moins de planches possible, la plus grande longueur du reseau alignee sur la plus grande dimension de la feuille, planches numerotees dans l'ordre du terrain et cartouche du meme cote d'une planche a l'autre. **Pose manuelle** toujours disponible (clic + rotation). Genere un PDF multi-pages avec cartouche, barre d'echelle et plan d'ensemble (case cochee par defaut) ou chaque planche apparait avec sa teinte et son numero. Resolution PDF parametrable (96 / 150 / 200 / 300 dpi ou personnalisee) avec suggestion automatique selon le format (A4 → 300 dpi, A2/A3 → 200 dpi, A0/A1 → 150 dpi). Export DXF 2018 fidele en parallele : symbologie, etiquettes (MTEXT + decoration ezdxf : fond + cadre + callout), symboles ponctuels, pattern de tirets EU/EP. Encodage CP1252 (compatibilite AutoCAD). |
 | **Export combine** | Dialogue unique pour generer en une passe : plan PDF, plan DXF, profils EU, profils EP, profil groupe (avec choix du reseau de reference EU ou EP). Tous les exports vont dans un dossier choisi, noms de fichiers automatiques (1er regard / dernier regard). |
@@ -466,6 +467,83 @@ n'est appliqué sans validation.
   <img src="images/TSP_TN_auto.png" alt="Aperçu du remplissage TN auto">
 </div>
 
+#### 🗂️ Importer un DXF
+
+Menu *Projet › Importer DXF*. La fenêtre a deux colonnes : à gauche le fichier, les calques, le système de
+coordonnées et la sortie ; à droite l'aperçu du plan, qui suit les calques cochés. Seul le **DXF** est accepté (un
+DWG s'enregistre d'abord en DXF depuis le logiciel de dessin). Au premier lancement, CanaPlan propose d'installer
+`ezdxf` : sans lui, la fenêtre se replie sur GDAL (liste des calques, sans aperçu, sans blocs ni étiquettes).
+
+<div align="center">
+  <img src="images/import_dxf.png" alt="Fenêtre Importer DXF : tableau calque + entité, aperçu du plan, système détecté">
+</div>
+
+- **Fichier** : bouton *Parcourir…* ou glisser-déposer d'un `.dxf` sur la fenêtre. Trois pastilles résument la
+  lecture : version du DXF (« DXF 2018 »), système détecté, nombre de calques et d'objets.
+- **Tableau calque + entité** : une ligne par couple (calque, type d'objet), avec la case à cocher, la pastille de
+  couleur du calque, le type d'objet et le nombre d'objets. Au départ, tout est coché. Un filtre cherche dans le
+  calque, la couleur ou l'entité ; *Tous / Aucun / Inverser* agissent sur les lignes visibles.
+- **Tri par clic d'en-tête** : la colonne cliquée devient le premier critère, l'ancien premier critère devient le
+  second (repères ▲¹ et ▲² dans les en-têtes). Par défaut : couleur, puis entité. Cliquer *Calque* regroupe les
+  lignes d'un même calque.
+- **N'importer que la sélection** : le compteur (« 15 sur 19 sélectionné(s) ») et le bouton (« Importer 46 objet(s) »)
+  suivent les cases, l'aperçu aussi. Le moteur d'import lit une copie du DXF réduite aux lignes cochées : le fichier
+  d'origine n'est jamais modifié. Un calque dont toutes les lignes sont décochées n'est pas importé, même pour ses
+  objets contenus dans un bloc coché. L'espace papier n'est pas importé.
+- **Aperçu** : un trait par objet, aux couleurs des calques ; molette = zoom, glisser = déplacer, double-clic =
+  ajuster. L'étendue en X / Y s'affiche dessous. Un objet égaré très loin du plan (un point resté en 0,0 par
+  exemple) est écarté du cadrage, jamais du dessin ; un plan très dense (plus de 600 000 segments) donne un aperçu
+  partiel, l'import reste complet.
+- **Système de coordonnées détecté** : lu dans le DXF s'il y est, sinon déduit de l'étendue du plan (Lambert-93,
+  RGF93 CC42 à CC50, WGS 84). Pastille verte « détecté » ou pastille orange « Système non détecté : à choisir ».
+  La liste propose RGF93 CC44 à CC48, Lambert-93 et WGS 84 ; un autre code EPSG se tape à la main.
+- **Sortie** : GeoPackage (défaut) ou Shapefile, dans le dossier du DXF par défaut. Le nom du fichier créé est
+  affiché sous le champ. **Un GeoPackage déjà présent n'est ni complété ni écrasé** : le nouveau prend le suffixe
+  `_2`, `_3`… (sauf si *Écraser l'existant* est coché).
+- À la fin, la boîte *Import terminé* propose *Zoomer sur l'emprise*. Un journal repliable détaille la conversion.
+
+<div align="center">
+  <img src="images/import_dxf_options.png" alt="Fenêtre Importer DXF : options avancées dépliées, tri par entité, GeoPackage existant donc suffixe _2">
+</div>
+
+*Options avancées* (repliées par défaut) : appliquer les couleurs des entités DXF, mettre en forme les étiquettes
+texte (taille, police, soulignement du DXF), inclure la géométrie 3D (Z), écraser l'existant, échelle du texte,
+jeu de caractères (utf-8 par défaut). Ci-dessus, un GeoPackage de ce nom existait déjà dans le dossier : le fichier
+créé est annoncé avec le suffixe `_2`.
+
+#### 🟤 Courbes de niveau
+
+Menu *Fond de plan › France › Courbes de niveau (emprise)* (France seulement). Les courbes sont calculées sur la
+carte affichée, avec la même source et la même cascade que le TN auto : **MNT LiDAR HD à 0,5 m**, complété cellule
+par cellule par le **RGE ALTI à 1 m** là où le LiDAR n'est pas encore livré.
+
+<div align="center">
+  <img src="images/courbes_niveau_dialog.png" alt="Fenêtre Courbes de niveau : choix de l'équidistance, automatique par défaut">
+</div>
+
+- **Équidistance automatique** (choix par défaut, mémorisé d'une fois sur l'autre) : parmi 0,5 / 1 / 2 / 5 m,
+  CanaPlan retient la plus petite qui donne **40 courbes au plus** sur le dénivelé de la carte (du 1er au 99e
+  centile : un pylône ou un trou de données ne décide pas). Au choix : 0,1 / 0,25 / 0,5 / 1 / 2 / 5 m.
+- **Courbes maîtresses** : une courbe sur 5 est plus épaisse (brun foncé) et **cotée** (« 295m » : cote, unité
+  collée, séparateur décimal de la langue de l'interface) ; les intermédiaires sont fines (brun clair). Le style
+  lit les champs `maitresse` et `cote`, il vaut donc pour toute équidistance.
+- **Sans lissage** : les courbes sortent de la grille brute, elles coïncident avec le TN que CanaPlan lit pour les
+  regards. Seuls les sommets alignés sont retirés (tolérance de 2 cm), ce qui n'est pas un lissage.
+- **Limites** : jusqu'à **2 km de côté**, LiDAR HD 0,5 m complété par le RGE ALTI ; de 2 à **5 km**, RGE ALTI 1 m
+  seul ; au-delà, le calcul est refusé (« zoomez sur le chantier »). Il demande l'accès réseau aux services IGN et
+  tourne en tâche de fond.
+- **Relancer ailleurs** met à jour la couche « Courbes de niveau » sur place (même place dans la légende, même
+  style). Un message résume l'équidistance, la maîtresse et la source utilisée.
+- **Altitude dans le DXF** : à l'export, chaque polyligne du calque « Courbes de niveau » reçoit l'altitude de sa
+  courbe (et non 0), pour que Covadis, Mensura ou AutoCAD puissent s'en servir comme modèle de terrain.
+
+<div align="center">
+  <img src="images/courbes_niveau_exemple.png" alt="Exemple de courbes de niveau au 1:1000 : intermédiaires fines, maîtresses cotées tous les 5 m">
+</div>
+
+*Exemple au 1:1000 sur un terrain fictif : équidistance automatique de 1 m, courbes maîtresses cotées tous les
+5 m.*
+
 #### 📈 Profil en long
 
 Options avant tracé (tableau de valeurs, flèches et noms de piquage,
@@ -483,12 +561,34 @@ sous le graphique.
 
 #### ✂️ Coupe transversale
 
-Coupe verticale de tranchée sur un tronçon choisi : mini-carte de situation
-à gauche, coupe cotée à droite (chaussées, remblai, enrobage, lit de pose,
-diamètre de la conduite), export PDF ou PNG au format et à l'échelle choisis.
+Outil *Coupe transversale des tranchées* : on trace un axe qui croise les réseaux, CanaPlan ouvre un **plan de
+coupe** prêt à imprimer. Les tranchées **EU, EP et AEP** sont dessinées côte à côte, collées, sur une même page, dans
+le style de la coupe type (chaussées, remblai, enrobage, lit de pose, conduite en section). L'aperçu montre la
+**page entière** ; ce que l'on voit est ce que l'on exporte.
 
 <div align="center">
-  <img src="images/coupe_tranversale.png" alt="Plan de coupe transversale">
+  <img src="images/coupe_tranversale.png" alt="Plan de coupe transversale : tranchées EU, EP et AEP collées, épaisseurs cotées, légende à droite, cartouche haut et bas">
+</div>
+
+- **Format** : A4 ou A3, paysage ou portrait.
+- **Échelle d'impression** : *Auto* par défaut, c'est-à-dire la plus grande échelle (1/10, 1/15, 1/20, 1/25, 1/50,
+  1/100) pour laquelle tout tient sur la page ; ou une échelle imposée. Si l'échelle choisie est trop grande, le
+  message passe en rouge et le cadre de la page est dessiné en pointillé.
+- **Cotes** : altitude du TN, fil d'eau et fond de fouille de chaque réseau en NGF ; **épaisseur de chaque couche
+  cotée en hauteur** sur chaque tranchée ; profondeur totale ; ligne de cotes des largeurs (écarts, diamètre
+  extérieur de la conduite, largeur de la tranchée).
+- **Légende à droite** de la coupe (chaussées, remblai, enrobage, lit de pose et une ligne par conduite : matériau,
+  diamètre, fil d'eau). Sur une page étroite, elle se replie sous la coupe.
+- **Cartouche** repris de la coupe type : en-tête (logo, titre, tableau projet / date / réseaux) et pied de page
+  (projet, objet, échelle, date, indice, page, barre d'échelle, mention « document indicatif »).
+- **Export PDF ou PNG** (PDF : polices intégrées ; PNG : 300 dpi), à l'échelle exacte du format choisi.
+
+Le **dessinateur de coupes de tranchées composées** (menu *Sorties & Impression*) produit la même page à partir de
+tranchées saisies à la main : un réseau, un DN, un matériau, une profondeur et les écarts par tranche, sans projet à
+ouvrir. Aperçu en direct de la page entière, échelle automatique.
+
+<div align="center">
+  <img src="images/coupe_composee_dessinateur.png" alt="Dessinateur de coupes de tranchées composées : liste des tranchées et réglages à gauche, aperçu de la page A4 à droite">
 </div>
 
 #### 🚧 Cubature et remblai
@@ -535,6 +635,90 @@ sous-totaux et export CSV / PDF / Excel.
 
 <div align="center">
   <img src="images/cubature_remblai_exemple.png" alt="Résultats de cubature et remblai">
+</div>
+
+**Rapport PDF de cubature, en deux temps.** L'export PDF de la fenêtre de résultats
+produit un rapport A4 paysage : une **page de synthèse** pour tout le projet, puis
+**une nouvelle page (ou plus) par réseau**, EU, EP puis AEP, chacun dans sa couleur.
+
+La **page 1** rassemble, sur une seule feuille, les paramètres de calcul
+(lit de pose, enrobage, remblai, chaussées, largeur selon le fascicule), le
+récapitulatif du projet (une ligne par réseau : nombre d'éléments, linéaire 3D,
+profondeurs mini / maxi / moyenne, largeur, surface ouverte, déblai et sa
+décomposition en six couches numérotées), les matériaux à approvisionner en m³,
+les linéaires par matériau et diamètre, le nombre d'ouvrages, quatre indicateurs
+(linéaire 3D, surface ouverte, déblai total, apports totaux), la règle de calcul
+du remblai et l'avertissement d'usage.
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_p1.png" alt="Rapport de cubature, page 1 : paramètres, récapitulatif du projet, matériaux, linéaires et ouvrages">
+</div>
+
+Chaque **page réseau** comporte deux parties. La première, **n.1 — Détail par
+élément**, liste les conduites puis les branchements (longueurs 2D et 3D, pente,
+profondeurs, largeur, surface, déblai, décomposition), avec sous-totaux et total
+du réseau ; le tableau continue sur la page suivante, en-têtes répétés, quand le
+réseau est long.
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_reseau.png" alt="Rapport de cubature, page d'un réseau : détail par élément, conduites puis branchements">
+</div>
+
+La seconde, **n.2 — Synthèse des ouvrages**, donne les linéaires par matériau et
+diamètre, puis les regards (EU, EP) ou les appareils (AEP) avec leur cote de
+terrain, leur profondeur et leur fil d'eau, puis les tabourets, extrémités de
+branchement ou compteurs avec leur longueur de branchement et le tronçon sur lequel
+ils piquent.
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_ouvrages.png" alt="Rapport de cubature, synthèse des ouvrages d'un réseau AEP : appareils et compteurs">
+</div>
+
+**Ce qui est calculé, et comment.**
+
+- **Moyennes pondérées** : la profondeur moyenne et la largeur des sous-totaux et
+  des totaux sont pondérées par la **longueur 3D** ; profondeurs mini et maxi sont
+  le minimum et le maximum réels.
+- **Vraie cote de fil d'eau** des ouvrages : celle relevée sur la conduite (et non
+  « terrain − profondeur », qui donnerait le fond de fouille). La profondeur d'un
+  ouvrage est la plus grande des conduites qui s'y raccordent ; une profondeur
+  recopiée de l'autre extrémité n'est pas retenue.
+- **« Piqué sur »** : pour chaque branchement, le tronçon porteur (`C<id>`, par
+  exemple `C12`), ou `libre` quand le branchement n'est pas rattaché à une conduite.
+- **Type réel d'ouvrage** : lu dans le champ `type` de la couche (regard, avaloir,
+  grille ; vanne, ventouse, vidange, poteau ou bouche d'incendie, compteur…) ; à
+  défaut, « Regard » (EU, EP) ou « Appareil » (AEP). Le décompte par type figure
+  en page 1.
+- **Règle de calcul** : remblai = déblai − (lit + enrobage + conduite + chaussée
+  inférieure + chaussée supérieure), rappelée sur la page 1. Les valeurs inconnues
+  (diamètre manquant, couche désactivée) s'affichent « — » et ne sont jamais
+  comptées comme zéro.
+
+Le rapport est produit avec *reportlab* (proposé à l'installation au premier
+export s'il manque). Si le nouveau rendu échoue, l'ancien rendu est utilisé et le
+journal de QGIS le signale.
+
+##### ✂️ Coupe type de tranchée, A4 paysage
+
+L'export des coupes types (EU, EP, AEP) produit une **planche A4 paysage par
+réseau**, dessinée **à l'échelle** : CanaPlan choisit pour chaque planche la plus
+grande échelle normalisée qui tient (de 1:5 à 1:100), indiquée dans le cartouche et
+par une échelle graphique ; imprimée en A4 à 100 %, la planche se mesure à la règle.
+Le dessin montre les six couches numérotées (1 lit de pose, 2 enrobage, 3 conduite,
+4 chaussée inférieure, 5 chaussée supérieure, 6 remblai) avec leur épaisseur, une règle
+d'altitudes NGF, la chaîne de cotes verticale (profondeur totale) et les **cotes de
+largeur** (blindage, espace libre, Ø de la conduite, espace libre, blindage, puis
+largeur totale de tranchée). Le **blindage est dessiné à l'échelle**, en panneaux de
+l'épaisseur réglée, dès que la profondeur atteint 1,30 m ; en dessous, la planche
+indique « aucun ». Le fil d'eau (EU, EP) ou la génératrice inférieure (AEP) est
+coté en couleur du réseau.
+
+<div align="center">
+  <img src="images/coupe_type_a4.png" alt="Planche A4 paysage de la coupe type d'une tranchée EU : couches, blindage à l'échelle, cotes de largeur">
+</div>
+
+<div align="center">
+  <img src="images/coupe_type_aep.png" alt="Planche A4 paysage de la coupe type AEP, sans blindage (profondeur inférieure à 1,30 m)">
 </div>
 
 #### 🖨️ Impression et export PDF / DXF
@@ -657,7 +841,7 @@ le DXF ne s'ouvre plus tout seul.
 | **Ortho IGN (BD ORTHO nationale)** | Ajoute le flux d'orthophotographie BD ORTHO de l'IGN, disponible sur toute la France (remplace l'ancien fond regional CRAIG limite a un millesime). |
 | **OSM Desature** | Ajoute un fond OpenStreetMap desature. |
 | **OpenTopoMap** | Ajoute le fond topographique OpenTopoMap (CC-BY-SA). Aussi propose en option dans l'assistant de projet. |
-| **Courbes de niveau** | Calcule les courbes de niveau de la carte affichee depuis le MNT IGN (LiDAR HD 0,5 m, repli RGE ALTI 1 m) : equidistance automatique (0,5 / 1 / 2 / 5 m selon le relief) ou choisie de 0,1 a 5 m, une courbe maitresse cotee sur cinq. Les altitudes passent dans l'export DXF. Jusqu'a 5 km de cote. |
+| **Courbes de niveau** | Calcule les courbes de niveau de la carte affichée depuis le MNT de l'IGN : LiDAR HD 0,5 m, complété par le RGE ALTI 1 m là où le LiDAR manque. **Équidistance automatique** (0,5 / 1 / 2 / 5 m : la plus petite qui donne 40 courbes au plus sur le relief de la carte) ou choisie parmi 0,1 / 0,25 / 0,5 / 1 / 2 / 5 m. Une **courbe maîtresse cotée** toutes les 5 courbes, **sans lissage** (elles suivent le même terrain que le TN des regards). L'altitude de chaque courbe passe dans l'export DXF. Menu *Fond de plan › France*. Jusqu'à 2 km de côté en LiDAR HD, jusqu'à 5 km en RGE ALTI 1 m seul. Voir [la capture](#-courbes-de-niveau). |
 | **OpenStreetMap (monde)** | Fond OpenStreetMap standard, disponible partout. |
 | **Photo aerienne Esri (monde)** | Esri World Imagery, affichee a l'echelle du chantier. |
 | **Bati OpenStreetMap (monde)** | Batiments OSM (Overpass) sur l'emprise de la carte, ecrits dans le systeme du projet : c'est le bati des branchements automatiques hors de France. |
@@ -1077,6 +1261,84 @@ Toutes les dimensions sont en **map units (metres)** — la symbologie suit le z
   - Nœuds et compteurs : symboles StaR-Eau par type (voir [Symboles StaR-Eau](#symboles-star-eau))
 
 Etiquettes : couleur du reseau (rouge EU / bleu EP / cyan AEP ; en AEP, classe et nom sur une ligne : « Vanne V01 », coudes sans etiquette, robinets en option), halo blanc 0.8 mm pour les conduites / branchements, fond rectangulaire blanc + cadre + ligne de rappel pour regards / tabourets.
+
+Ces symboles décrivent le mode **Projet** (par défaut). Le mode **CAO** redessine les regards, tabourets, équipements EP et appareils AEP en symboles CanaTopo : voir [🎛️ Mode d'affichage Projet / CAO](#-mode-daffichage-projet--cao).
+
+---
+
+## 🎛️ Mode d'affichage Projet / CAO
+
+Un même projet peut s'afficher de deux façons. Le choix est fait **par projet**, il ne touche pas aux données :
+
+- **Projet** *(par défaut)* — « dessiner et concevoir » : regards en **ronds pleins**, tabourets en **carrés pleins**, équipements EP et appareils AEP au dessin historique (StaR-Eau pour l'AEP). Léger et lisible pendant le tracé.
+- **CAO** — « plan de récolement » : les mêmes ouvrages en **symboles CanaTopo** (même auteur que CanaPlan), **creux** : la conduite se voit dessous, comme sur un plan de CAO. Regards et tabourets EU / EP en cercle sous cadre carré, équipements EP en grille / avaloir / caniveau, appareils AEP en vanne / ventouse / poteau incendie…
+
+<div align="center">
+  <img src="images/mode_cao_config.png" alt="Configuration rapide, onglet Interface : liste Mode d'affichage du projet">
+  <br><sub>Configuration rapide › onglet Interface › <b>Mode d'affichage du projet</b> : « Projet — dessiner et concevoir (ronds) » ou « CAO — plan de récolement (symboles CanaTopo) ».</sub>
+</div>
+
+### Ce qui change, ouvrage par ouvrage
+
+| Ouvrage | Mode Projet | Mode CAO |
+|---|---|---|
+| **Regard EU / EP** | rond plein, 1 m | cercle creux sous cadre carré de 1 m (`eu_01`) |
+| **Tabouret EU / EP** | carré plein, 0,4 m | même symbole `eu_01`, cadre de 0,4 m ; taille minimale de 3 mm à l'écran jusqu'au 1/200, puis 0,6 m terrain au-delà |
+| **Équipements EP** — grille avaloir, grille circulaire, avaloir, avaloir sélectif, caniveau-grille | dessin historique | `ep_01`, `ep_05`, `ep_06`, `ep_07`, `ep_03`, mêmes tailles terrain |
+| **Nœuds AEP** — vanne, ventouse, vidange, poteau incendie, bouche incendie, réducteur de pression, compteur de réseau | symboles StaR-Eau | `aep_01` à `aep_07`, même emprise au sol, même orientation sur la conduite |
+| **Regard compteur AEP** | symbole StaR-Eau | `aep_08`, orienté dans le sens du branchement |
+| Robinet de branchement, raccordement sur existant, extrémité libre, coudes et nœuds muets, BAC | — | **inchangés** (même rendu dans les deux modes) |
+| **Conduites, branchements, étiquettes** | — | **inchangés** : même trait, mêmes étiquettes, mêmes lignes de rappel |
+
+<div align="center">
+  <img src="images/mode_cao_eu.png" alt="Réseau EU au 1/200 : mode Projet à gauche, mode CAO à droite">
+  <br><sub>EU au 1/200, chantier fictif : regards RE01–RE03 et tabourets TE01–TE02. À gauche <b>Projet</b>, à droite <b>CAO</b> ; étiquettes : nom et fil d'eau.</sub>
+</div>
+
+<div align="center">
+  <img src="images/mode_cao_ep.png" alt="Réseau EP au 1/200 : mode Projet à gauche, mode CAO à droite">
+  <br><sub>EP au 1/200, chantier fictif : regards, grille avaloir, avaloir, caniveau-grille et tabouret.</sub>
+</div>
+
+<div align="center">
+  <img src="images/mode_cao_aep.png" alt="Réseau AEP au 1/200 : mode Projet à gauche, mode CAO à droite">
+  <br><sub>AEP au 1/200, chantier fictif : vanne, ventouse, poteau incendie, réducteur de pression, vidange, robinets de branchement et compteurs. Les symboles CanaTopo reprennent les dessins StaR-Eau recadrés : l'écart se voit surtout sur la ventouse, le réducteur et le poteau.</sub>
+</div>
+
+> **À l'échelle d'un plan (1/200)**, la différence saute aux yeux sur les **regards et tabourets** EU / EP (rond plein → cercle sous cadre) ; sur les équipements EP et les appareils AEP, les deux dessins sont proches et l'écart est fin.
+
+### Où le régler
+
+**Configuration rapide ▸ onglet Interface ▸ « Mode d'affichage du projet »**, puis **OK**. Les regards et tabourets des trois réseaux sont redessinés aussitôt ; rien d'autre à relancer. Les ouvrages créés ensuite reçoivent le dessin du mode courant.
+
+### Ce qui ne change pas
+
+- les **données** : champs, géométries, topologie, numérotation ;
+- les **conduites et branchements** (épaisseur proportionnelle au diamètre, couleur du réseau) ;
+- les **étiquettes** (contenu, cadre, ligne de rappel, visibilité) ;
+- la **couleur du réseau** : les symboles CAO sont teintés rouge (EU), bleu (EP) ou cyan (AEP) comme les ronds ;
+- les **tailles terrain** : l'emprise au sol d'un regard, d'un poteau ou d'une vanne ne dépend pas du zoom.
+
+### Enregistrement dans le `.bet`
+
+Le mode appartient au **projet**, pas au poste : il est écrit dans le projet QGIS et recopié dans le `.bet` (`metadata.json`, clé `mode_affichage`). On rouvre donc un projet dans le mode où on l'a laissé, sur n'importe quel poste.
+
+- un `.bet` **sans cette clé** (tous ceux d'avant) s'ouvre en mode **Projet** ;
+- un projet **neuf** (assistant de création, API de pilotage par script) démarre en mode **Projet** ;
+- si un symbole CAO ne peut pas être posé, l'ouvrage retombe sur le rendu **Projet** : un ouvrage ne disparaît jamais.
+
+### Impression et export PDF / DXF
+
+Le mode **n'a pas de réglage propre à l'export** : le PDF et le DXF suivent le rendu des couches.
+
+- **PDF** : les planches sont dessinées avec les symboles du mode courant ;
+- **DXF** : en mode CAO, les symboles sont écrits à leur taille terrain sous forme de **blocs creux** (cercle et cadre, grilles, vannes…) ; les blocs `BET_*` ne gardent que les **attributs** (XDATA), pour qu'un disque plein ne masque pas le dessin. Les barreaux de grille et traits d'avaloir parfaitement horizontaux ou verticaux, que l'export QGIS omet, sont ajoutés au DXF.
+
+### En pratique
+
+1. **Tracer et numéroter** en mode **Projet** : ronds pleins, repérage immédiat, rendu rapide.
+2. Pour livrer un **plan de récolement** : *Configuration rapide ▸ Interface ▸ CAO ▸ OK*, puis **Imprimer / Exporter** comme d'habitude (PDF, DXF).
+3. Revenir en **Projet** à tout moment : seule la symbologie des points change, les données restent intactes.
 
 ---
 
@@ -1592,7 +1854,7 @@ système et son diagnostic.
 |---|---|---|
 | QGIS **>= 3.40**, jusqu'à **4.x** inclus | requis | le même paquet tourne sous Qt 5 et Qt 6 |
 | **matplotlib** | optionnel | profil en long, coupe transversale, dessinateur de coupes de tranchées composées |
-| **ezdxf**, **fontTools**, **pyparsing** | téléchargées à la demande | export DXF et conversion DXF/DWG. Le plugin propose de les installer dans son propre dossier au premier export, sans droits administrateur — le reste de CanaPlan ne pose jamais la question |
+| **ezdxf**, **fontTools**, **pyparsing** | téléchargées à la demande | export DXF et import DXF. Le plugin propose de les installer dans son propre dossier au premier export, sans droits administrateur — le reste de CanaPlan ne pose jamais la question |
 | **pypdf** | téléchargée à la demande | assemblage du **PDF complet**. Fourni par plusieurs versions de QGIS : le cas courant est qu'il n'y ait rien à installer |
 | **reportlab** | optionnel | exports PDF de cubature / remblai |
 | **openpyxl** | optionnel | exports Excel de cubature / remblai |
@@ -1645,7 +1907,7 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 - **Slope entry table:** find the chain between two manholes, then apply a constant slope, a slope computed from the two known invert levels, or a fixed depth over the whole chain.
 - **Longitudinal profiles:** EU, EP or combined along a drawn axis, with a value table and tap-in markers.
 - **Trench volumes and backfill:** excavation and imported materials broken down into bedding, surround, pipe and backfill, with optional road sub-base and surface course. Trench width entered by hand or computed from the French standards (fascicule 70-I for sewers, fascicule 71 for water mains) from the outside diameter, the mean depth and the shoring thickness; minimum, maximum and mean depth columns; settings saved in the `.bet` project.
-- **Cross sections and a composite trench designer**, exportable to PDF and PNG.
+- **Cross sections and a composite trench designer**: EU, EP and AEP trenches side by side on a full A4 / A3 sheet, layer thicknesses dimensioned, legend on the right, title block as on the typical section, automatic or fixed scale (1/10 to 1/100), PDF and PNG export.
 - **Labels:** fixed point size or scaled to a printing scale, with a zoom-out threshold, per-network and per-type visibility, and a choice of displayed fields.
 - **Renumbering** of manholes and inspection chambers along a chain, with configurable prefixes and starting numbers.
 - **Multi-sheet printing:** place sheets on the map, aim each one with the mouse, then export a PDF with an optional overview page, or a DXF 2018 plan.
@@ -1653,14 +1915,111 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 - **StaR-Eau V2024 export** to GeoPackage, with a compliance check that lists blocking issues before writing.
 - **France / International territory:** outside France, addresses and buildings come from OpenStreetMap, aerial imagery from Esri World Imagery, and a UTM zone is proposed from the address. A guard measures the chosen CRS's length distortion on site and rejects degree- or foot-based systems — left in Lambert 93, a project in Abidjan stretched every length by 25 %.
 - **Recipes in the Processing Toolbox** (`canaplan` provider), and a usage disclaimer shown on first use and in trench-volume reports.
-- **Star-DT / StaR-Elec (DT-DICT) import** and DXF/DWG import into GeoPackage.
+- **Star-DT / StaR-Elec (DT-DICT) import** and **DXF import** into GeoPackage (a DWG must first be saved as DXF).
 - **Drinking-water network (AEP)**, new in 2.2: nodes typed as valve, air valve, drain, fire hydrant, pressure reducer or network meter, drawn with the **StaR-Eau symbols**; a service-connection valve placed at each tap-in; invert levels derived from the cover depth; profiles, trench volumes, cross sections, plans and StaR-Eau "EAU" export all handle AEP. See [💧 Réseau AEP](#-réseau-aep--eau-potable).
 - **Magic Box**: automatic service connections on the pipes you click — one per parcel, per building or per street number, on both sides or one — previewed before drawing.
 - **SchemAEP**: a fittings diagram for each water node (tees, valves, flanges, sockets, hydrants…), started from the pipes that reach the node and the fitting of its type, with joint checks and bill of materials; saved on the node in the `.bet`, exported as PDF pages (6 diagrams per A4 sheet) and SVG files. See [📐 SchemAEP](#-schemaep--schémas-de-nœuds-aep).
 - **Data-entry table, SLOPE chain**: water meters can start or end a chain (through their service connection).
+- **DXF import:** *Project › Import DXF*. One row per layer and entity type (line, polyline, arc / circle, curve, text, block, hatch, dimension, leader, point…) with its colour and object count; click a header to sort (the clicked column becomes the first sort key), filter by layer, colour or entity, and **import only what is ticked** — the preview follows the ticks and the original file is never modified. The file's coordinate system is detected (embedded, else deduced from the extent: Lambert-93, RGF93 CC42–CC50, WGS 84) and can be changed. Output is a GeoPackage (or Shapefile); **an existing GeoPackage is never completed or overwritten** unless *Overwrite existing* is ticked: the new one gets the suffix `_2`. Only DXF is accepted. Drag-and-drop supported. See `images/import_dxf.png`.
+- **Contour lines** (*Basemap › France › Contour lines*): computed over the displayed map from the IGN LiDAR HD elevation model (0.5 m), filled in with RGE ALTI (1 m) where LiDAR is missing. **Automatic contour interval** (0.5 / 1 / 2 / 5 m: the smallest giving at most 40 lines over the relief) or chosen from 0.1 / 0.25 / 0.5 / 1 / 2 / 5 m; one **labelled index contour every 5 lines**; **no smoothing**, so they follow the same ground as the manhole ground levels. Up to 2 km wide with LiDAR HD, up to 5 km with RGE ALTI 1 m alone. Each contour keeps its **elevation in the DXF export** (usable as a terrain model in Covadis, Mensura or AutoCAD). See `images/courbes_niveau_exemple.png`.
 - **New in 2.6.1**: trench width computed from the French standards (fascicule 70-I for sewers, 71 for water mains) from the outside diameter and mean depth, with shoring; minimum / maximum / mean depth columns and more reliable backfill volumes; volume settings saved in the `.bet`; crossings between networks with vertical clearance; storm-water inlets and gullies; numbered and labelled tapping points; label hiding and AEP meter filter fixes.
 - **New in 2.6**: redesigned DXF import (one row per layer and entity type, preview, import only what is ticked), contour lines from the IGN DEM with elevations in the DXF, DXF labels with frames and leader lines, Magic Box keeping networks 1 m apart and EU/EP in one trench, new SchemAEP layout.
 - **New in 2.4**: redesigned PDF title block (scale bar, north arrow, networks, CRS and heights, revision, location mini-map), basemap fallback when a tile server stalls (print without it or retry in 2 minutes), timed export progress window, labels that avoid pipes, customisable coloured side panel.
+
+### 🎛️ Display mode: Design / CAD
+
+A project can be shown in two ways. The choice is made **per project** and never touches the data:
+
+- **Design** *(default)* — "draw and design": manholes as **solid circles**, inspection boxes as **solid squares**, storm-water fittings and AEP appliances in the historic drawing (StaR-Eau for AEP). Light and easy to read while drawing.
+- **CAD** — "as-built plan": the same structures as **CanaTopo symbols** (same author as CanaPlan), **hollow**, so the pipe stays visible underneath, as on a CAD plan.
+
+<div align="center">
+  <img src="images/mode_cao_config.png" alt="Quick configuration, Interface tab: Project display mode list">
+  <br><sub>Quick configuration › Interface tab › <b>Project display mode</b>: "Design — draw and design (circles)" or "CAD — as-built plan (CanaTopo symbols)".</sub>
+</div>
+
+| Structure | Design mode | CAD mode |
+|---|---|---|
+| **EU / EP manhole** | solid circle, 1 m | hollow circle inside a 1 m square frame (`eu_01`) |
+| **EU / EP inspection box** | solid square, 0.4 m | same `eu_01` symbol, 0.4 m frame; 3 mm minimum on screen at 1:200 and closer, 0.6 m on the ground when zoomed out beyond 1:200 |
+| **EP fittings** — grated inlet, round grate, gully, selective gully, channel grate | historic drawing | `ep_01`, `ep_05`, `ep_06`, `ep_07`, `ep_03`, same ground sizes |
+| **AEP nodes** — valve, air valve, drain, fire hydrant, pressure reducer, network meter | StaR-Eau symbols | `aep_01` to `aep_07`, same footprint, same orientation along the pipe |
+| **AEP meter box** | StaR-Eau symbol | `aep_08`, turned along its service connection |
+| Service-connection valve, connection to existing main, free end, bends and silent nodes | — | **unchanged** |
+| **Pipes, service connections, labels** | — | **unchanged**: same line, same labels, same leader lines |
+
+<div align="center">
+  <img src="images/mode_cao_eu.png" alt="EU network at 1:200: Design mode on the left, CAD mode on the right">
+  <br><sub>EU at 1:200, fictitious site. Left: <b>Design</b>; right: <b>CAD</b>. Labels: name and invert level.</sub>
+</div>
+
+<div align="center">
+  <img src="images/mode_cao_ep.png" alt="EP network at 1:200: Design mode on the left, CAD mode on the right">
+  <br><sub>EP at 1:200, fictitious site: manholes, grated inlet, gully, channel grate and inspection box.</sub>
+</div>
+
+<div align="center">
+  <img src="images/mode_cao_aep.png" alt="AEP network at 1:200: Design mode on the left, CAD mode on the right">
+  <br><sub>AEP at 1:200, fictitious site: valve, air valve, fire hydrant, pressure reducer, drain, service-connection valves and meters. The CanaTopo symbols reuse the re-framed StaR-Eau drawings, so the difference is subtle.</sub>
+</div>
+
+**Where:** *Quick configuration ▸ Interface tab ▸ "Project display mode"*, then **OK**; manholes and boxes of all three networks are redrawn at once.
+
+**What does not change:** the data, pipes, service connections, labels, network colours and ground sizes.
+
+**Saved in the `.bet`:** the mode belongs to the project (written in the QGIS project and copied to `metadata.json`, key `mode_affichage`). A `.bet` without the key opens in Design mode; a new project starts in Design mode. If a CAD symbol cannot be applied, the structure falls back to the Design drawing.
+
+**PDF and DXF:** there is no export setting; both follow the layer rendering. In CAD mode the DXF holds hollow symbol blocks at ground size; the `BET_*` blocks keep only the attributes.
+
+**In practice:** draw and number in Design mode, switch to CAD before printing an as-built plan, switch back whenever you like — only the point symbology changes.
+
+### 📄 PDF earthworks report and typical trench section
+
+**Two-step PDF earthworks report.** The PDF export of the results window now
+produces an A4 landscape report: a **summary page** for the whole project, then **one
+new page (or more) per network** (EU, EP, AEP), each in its own colour.
+
+Page 1 gathers the calculation parameters (bedding, surround, backfill, road layers,
+trench width per fascicule), the project summary (one row per network: item count,
+3D length, minimum / maximum / mean depth, width, open surface, excavation and its
+split into six numbered layers), the materials to supply in m³, lengths by material
+and diameter, structure counts, four key figures (3D length, open surface, total
+excavation, total supplied materials), the backfill rule and the usage disclaimer.
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_p1.png" alt="Earthworks report, page 1: parameters, project summary, materials, lengths and structures">
+</div>
+
+Each network page has **n.1 — Detail per element** (pipes, then service connections,
+with subtotals and network total) and **n.2 — Structures summary** (lengths by
+material and diameter, manholes or fittings with ground level, depth and invert level,
+then service-connection ends or meters with the pipe they tap into).
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_reseau.png" alt="Earthworks report, network page: detail per element">
+</div>
+
+<div align="center">
+  <img src="images/rapport_cubature_c2_ouvrages.png" alt="Earthworks report, structures summary of a water network">
+</div>
+
+What is computed: mean depth and width of subtotals and totals are **weighted by 3D
+length** (min / max are true extremes); structure invert levels are the **real invert
+level** read on the pipe (not ground minus depth, which is the trench bottom); each
+service connection shows what it **taps into** (`C<id>` or `free`); structures keep
+their **real type** (manhole, gully, grating; valve, air valve, drain, hydrant, meter);
+backfill = excavation − (bedding + surround + pipe + lower and upper road layers).
+Unknown values show « — », never zero.
+
+**Typical trench section, A4 landscape.** One sheet per network, drawn **to scale**
+(1:5 to 1:100, chosen per sheet, with a graphic scale; print at 100 %). It shows the six
+numbered layers, an NGF height ruler, the depth dimension chain, **width dimensions**
+(shoring, free space, pipe Ø, free space, shoring, total width) and the **shoring drawn
+to scale** (panels of the configured thickness) from 1.30 m depth.
+
+<div align="center">
+  <img src="images/coupe_type_a4.png" alt="A4 landscape typical trench section, EU: layers, scaled shoring, width dimensions">
+</div>
 
 ### 📋 Requirements
 
@@ -1668,7 +2027,7 @@ From field survey to delivery, one tool covers the whole chain: Star-DT / StaR-E
 |---|---|---|
 | QGIS **>= 3.40**, up to **4.x** | required | one package runs on both Qt 5 and Qt 6 |
 | **matplotlib** | optional | longitudinal profiles, cross sections, composite trench designer |
-| **ezdxf**, **fontTools**, **pyparsing** | downloaded on demand | DXF export and DXF/DWG conversion. The plugin offers to install them into its own folder on the first export, without administrator rights |
+| **ezdxf**, **fontTools**, **pyparsing** | downloaded on demand | DXF export and DXF import. The plugin offers to install them into its own folder on the first export, without administrator rights |
 | **pypdf** | downloaded on demand | assembling the **complete PDF**. Shipped by several QGIS versions, so usually there is nothing to install |
 | **reportlab** | optional | volume / backfill PDF reports |
 | **openpyxl** | optional | volume / backfill Excel reports |
@@ -1733,6 +2092,10 @@ Del levantamiento de campo a la entrega, una sola herramienta cubre toda la cade
 - **Red de agua potable (AEP)**, nueva en la 2.2: nodos tipados (válvula, ventosa, desagüe, hidrante, reductor de presión, contador), **símbolos StaR-Eau**, llave de acometida en cada toma, cota de solera deducida del recubrimiento, y exportación StaR-Eau « EAU ».
 - **Magic Box:** acometidas automáticas sobre los tramos elegidos — por parcela, edificio o número de calle — con vista previa.
 - **SchemAEP:** esquema de piezas de cada nodo de agua potable (tes, válvulas, bridas, enchufes, hidrantes…), iniciado a partir de las tuberías que llegan al nodo, con control de uniones y lista de materiales; guardado en el `.bet` y exportado en PDF (6 esquemas por hoja A4) y SVG.
+- **Modo de visualización Proyecto / CAD** (Configuración rápida ▸ Interfaz): pozos, tabureles, equipos de pluviales y aparatos AEP como círculos llenos o como **símbolos CanaTopo** huecos, por proyecto. Se guarda en el `.bet` y vale en pantalla, en PDF y en DXF; tuberías, acometidas y etiquetas no cambian.
+- **Informe PDF de cubicación en dos tiempos:** página de síntesis del proyecto y después una página por red (detalle por elemento, síntesis de las obras), medias ponderadas por la longitud 3D y cota de solera real. **Sección tipo A4 apaisada** por red, a escala, con cotas de ancho y entibado dibujado a escala (desde 1,30 m de profundidad).
+- **Importación DXF:** una fila por capa y tipo de objeto (color, número de objetos), orden por clic en la cabecera, vista previa del plano y sistema de coordenadas detectado; solo se importa lo marcado. Un GeoPackage existente nunca se sobrescribe (sufijo `_2`). Solo DXF.
+- **Curvas de nivel:** a partir del MDT LiDAR HD (0,5 m) y del RGE ALTI (1 m) del IGN, equidistancia automática (como máximo 40 curvas) o de 0,1 a 5 m, curva maestra acotada cada 5, sin suavizado, con la altitud en la exportación DXF.
 
 ### 🚀 Instalación
 
@@ -1771,6 +2134,10 @@ Do levantamento de campo à entrega, uma só ferramenta cobre toda a cadeia: imp
 - **Rede de água potável (AEP)**, nova na 2.2: nós tipados (válvula, ventosa, descarga, marco de incêndio, redutor de pressão, contador), **símbolos StaR-Eau**, válvula de ramal em cada ligação, soleira deduzida do recobrimento, e exportação StaR-Eau « EAU ».
 - **Magic Box:** ramais automáticos nos troços escolhidos — por parcela, edifício ou número de porta — com pré-visualização.
 - **SchemAEP:** esquema de peças de cada nó de água potável (tês, válvulas, flanges, bocas, marcos de incêndio…), iniciado a partir das condutas que chegam ao nó, com controlo das ligações e lista de materiais; guardado no `.bet` e exportado em PDF (6 esquemas por folha A4) e SVG.
+- **Modo de exibição Projeto / CAD** (Configuração rápida ▸ Interface): caixas, taburetes, equipamentos pluviais e aparelhos AEP como círculos cheios ou como **símbolos CanaTopo** vazados, por projeto. Guardado no `.bet`, vale no ecrã, em PDF e em DXF; condutas, ramais e rótulos não mudam.
+- **Relatório PDF de cubicação em dois tempos:** página de síntese do projeto e depois uma página por rede (detalhe por elemento, síntese das obras), médias ponderadas pelo comprimento 3D e cota de soleira real. **Secção tipo A4 paisagem** por rede, à escala, com cotas de largura e escoramento desenhado à escala (a partir de 1,30 m de profundidade).
+- **Importação DXF:** uma linha por camada e tipo de objeto (cor, número de objetos), ordenação por clique no cabeçalho, pré-visualização do plano e sistema de coordenadas detetado; só se importa o que está marcado. Um GeoPackage existente nunca é substituído (sufixo `_2`). Apenas DXF.
+- **Curvas de nível:** a partir do MDT LiDAR HD (0,5 m) e do RGE ALTI (1 m) do IGN, equidistância automática (no máximo 40 curvas) ou de 0,1 a 5 m, curva mestra cotada a cada 5, sem suavização, com a altitude na exportação DXF.
 
 ### 🚀 Instalação
 
@@ -1809,6 +2176,10 @@ Von der Feldaufnahme bis zur Übergabe deckt ein einziges Werkzeug die gesamte K
 - **Trinkwassernetz (AEP)**, neu in 2.2: typisierte Knoten (Schieber, Be-/Entlüfter, Entleerung, Hydrant, Druckminderer, Netzzähler), **StaR-Eau-Symbole**, Anschlussschieber an jedem Abzweig, Sohlhöhe aus der Überdeckung, und StaR-Eau-Export « EAU ».
 - **Magic Box:** automatische Hausanschlüsse an den gewählten Leitungsabschnitten — je Flurstück, Gebäude oder Hausnummer — mit Vorschau.
 - **SchemAEP:** Formstückschema für jeden Trinkwasserknoten (T-Stücke, Schieber, Flansche, Muffen, Hydranten…), ausgehend von den am Knoten ankommenden Leitungen, mit Verbindungsprüfung und Stückliste; im `.bet` gespeichert, Export als PDF (6 Schemata je A4-Blatt) und SVG.
+- **Anzeigemodus Entwurf / CAD** (Schnellkonfiguration ▸ Oberfläche): Schächte, Hausanschlussschächte, Regenwasser-Einbauten und AEP-Armaturen je Projekt als gefüllte Kreise oder als hohle **CanaTopo-Symbole**. Im `.bet` gespeichert, gilt auf dem Bildschirm, im PDF und im DXF; Leitungen, Anschlüsse und Beschriftungen bleiben gleich.
+- **PDF-Mengenbericht in zwei Schritten:** Projektübersicht, dann eine Seite je Netz (Detail je Element, Zusammenfassung der Bauwerke), nach 3D-Länge gewichtete Mittelwerte und echte Sohlhöhe. **Regelquerschnitt A4 quer** je Netz, maßstäblich, mit Breitenmaßen und maßstäblich gezeichnetem Verbau (ab 1,30 m Tiefe).
+- **DXF-Import:** eine Zeile je Layer und Objektart (Farbe, Anzahl), Sortierung per Klick auf die Spaltenüberschrift, Vorschau des Plans und erkanntes Koordinatensystem; importiert wird nur, was angehakt ist. Ein vorhandenes GeoPackage wird nie überschrieben (Suffix `_2`). Nur DXF.
+- **Höhenlinien:** aus dem IGN-Geländemodell LiDAR HD (0,5 m) und RGE ALTI (1 m), automatische Äquidistanz (höchstens 40 Linien) oder 0,1 bis 5 m, beschriftete Zähllinie alle 5 Linien, ohne Glättung, mit der Höhe im DXF-Export.
 
 ### 🚀 Installation
 
@@ -1838,11 +2209,11 @@ CanaPlan/
 │   ├── print_dialog.py             # Fenetre de reglages, rouverte par Echap pendant la pose
 │   ├── profil_dialog.py            # Affichage du profil en long (matplotlib)
 │   ├── profil_groupe_dialog.py     # Profil groupe EU + EP (matplotlib)
-│   ├── coupe_transversale_dialog.py# Plan de coupe transversale (matplotlib) + plan de situation QGIS
+│   ├── coupe_transversale_dialog.py# Plan de coupe transversale (matplotlib, page entiere, A4/A3)
 │   ├── cubature_dialog.py          # Tableau resultats cubature/remblai + exports CSV/PDF/Excel
 │   ├── etiquette_taille_dialog.py  # Dialogue de reglage de la taille des etiquettes
 │   ├── etiquette_affichage_dialog.py # Dialogue de gestion de l'affichage des etiquettes
-│   ├── coupe_tranchee_composee_dialog.py # Dessinateur de coupes de tranchees composees (EU/EP/AEP, matplotlib)
+│   ├── coupe_tranchee_composee_dialog.py # Dessinateur de coupes de tranchees composees (EU/EP/AEP, matplotlib, page entiere)
 │   ├── annotation_dialog.py        # Dialogue d'annotation (texte, police, couleur, cadre, transparence)
 │   ├── tableau_saisie_dialog.py    # Tableau de saisie groupee (regards/tabourets/conduites/branchements)
 │   ├── chain_profile_widget.py     # Widget du profil simplifie pour l'onglet Chaine du tableau de saisie
@@ -1927,7 +2298,7 @@ CanaPlan/
 │   ├── spatial_utils.py            # Recherche spatiale indexee (point/ligne les plus proches), partagee
 │   ├── wfs_utils.py                 # Telechargement WFS mutualise en tache de fond (BAN/PCI/BD TOPO)
 │   ├── ban_search.py                # Recherche d'adresse BAN avec debounce (etape 1 de l'assistant)
-│   └── dxf_convert/                # Conversion DXF/DWG vers couches vectorielles
+│   └── dxf_convert/                # Import DXF vers couches vectorielles
 │       ├── ui_dialog.py            # Dialogue principal
 │       ├── alg_cad_to_gis_convert.py
 │       └── services/
@@ -1941,6 +2312,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
+| **Prochaine version** *(à publier)* | **Mode d'affichage Projet / CAO** (regards, tabourets, équipements EP et appareils AEP en ronds ou en symboles CanaTopo, par projet, à l'écran, au PDF et au DXF) — **Rapport PDF de cubature refondu** (synthèse puis une page par réseau) et **coupe type A4 paysage** à l'échelle — **plan de coupe et dessinateur de coupes** refaits au style de la coupe type (page entière, épaisseurs cotées, cartouche, échelle automatique) — couches rangées dans la légende (conduites en dernier) — captures et corrections du README (le DWG n'est plus converti) |
 | **2.6.1** | **Largeur de tranchée selon le fascicule** 70-I (EU/EP) ou 71 (AEP) : profondeur moyenne, blindage par bloc, coupe type et tableau (ⓘ) — **cubature** : profondeurs mini / maxi / moyenne, remblai fiabilisé (diamètre manquant, tranchée trop étroite, Dext de la fonte), réglages enregistrés dans le `.bet` — **croisements** entre réseaux avec écart vertical — **équipements EP** (grilles, avaloirs, caniveaux) — **piquages** EU/EP numérotés et étiquetés — correctifs : masquage des étiquettes, compteurs AEP, conduites fusionnées à la suppression d'un regard, pentes recalculées, export Excel |
 | **2.6** | **Import DXF** repense (tableau calque + type d'objet, apercu, import de la seule selection) — **Courbes de niveau** depuis le MNT IGN, altitude dans le DXF — **export DXF** : etiquettes encadrees et lignes de rappel, hachures corrigees, unites en metres — **Magic Box** : reseaux ecartes de 1 m, EU et EP dans la meme tranchee — **SchemAEP** : nouvelle interface — correctifs : sens des conduites a la renumerotation, cubature et profondeur AEP au piquage, contre-pentes signalees |
 | **2.5** | **Transfert CanaTopo** par QR code (trois etapes, chiffre, reseau local) — fond **OpenTopoMap** — **Enregistrer sous** en une seule fenetre — couches de releve rechargees a la place des anciennes et au-dessus des fonds raster |
@@ -1965,6 +2337,16 @@ CanaPlan/
 
 <details>
 <summary>Détail complet des versions</summary>
+
+### Prochaine version (à publier)
+
+- **Mode d'affichage Projet / CAO** : nouvelle liste « Mode d'affichage du projet » (Configuration rapide ▸ Interface). Mode CAO = regards, tabourets, équipements EP et appareils AEP en symboles CanaTopo creux ; conduites, branchements et étiquettes inchangés. Le mode est écrit dans le `.bet` (clé `mode_affichage`) ; un projet sans clé ou neuf reste en mode Projet. Voir [🎛️ Mode d'affichage Projet / CAO](#-mode-daffichage-projet--cao).
+- **Export DXF et PDF en mode CAO** : le PDF suit le rendu des couches ; le DXF écrit les symboles en blocs creux à la taille terrain (les blocs `BET_*` ne portent plus que les attributs) et ajoute les traits parfaitement horizontaux ou verticaux (barreaux de grille, avaloir) que l'export QGIS omet.
+- **Rapport PDF de cubature refondu** : page de synthèse du projet puis une page par réseau (détail par élément, synthèse des ouvrages), moyennes pondérées par la longueur 3D, vraie cote de fil d'eau, « Piqué sur » `C<id>` / `libre`, type réel des ouvrages.
+- **Coupe type A4 paysage** : une planche à l'échelle par réseau, cotes de largeur, blindage dessiné à l'échelle dès 1,30 m.
+- **Plan de coupe transversale et dessinateur de coupes composées** refaits au style de la coupe type : tranchées EU / EP / AEP collées, **épaisseur des couches cotée en hauteur**, légende à droite, **cartouche** en haut et en bas, aperçu de la page entière (A4 / A3, paysage ou portrait). Échelle **automatique** (ou imposée dans le plan de coupe : 1/10 à 1/100, dont 1/15), export PDF et PNG 300 dpi. Le plan de situation du plan de coupe est supprimé.
+- **Couches rangées dans la légende** : dans chaque groupe réseau, regards et tabourets en haut, puis branchements, conduites en dernier. Le **transfert CanaTopo** n'enregistre plus le projet quand rien n'a changé depuis le dernier transfert.
+- **README** : captures de l'import DXF, des courbes de niveau, des nouveaux PDF et du mode CAO ; le DWG n'est plus annoncé comme converti.
 
 ### 2.6.1
 

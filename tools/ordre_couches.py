@@ -46,13 +46,19 @@ def ranger_groupe(reseau, project=None):
             return False
 
         # Copies dans le nouvel ordre (une copie garde visibilité, dépliage et
-        # propriétés), retrait des originaux, puis réinsertion aux emplacements
-        # d'origine, du plus haut au plus bas : les nœuds étrangers ne bougent pas.
+        # propriétés). ORDRE IMPÉRATIF : on INSÈRE d'abord les copies, puis on
+        # retire les originaux. Retirer un nœud de couche avant que sa copie soit
+        # dans l'arbre fait retirer la couche du PROJET (le pont arbre/projet de
+        # QGIS la supprime au passage suivant de la boucle d'événements) : toutes
+        # les couches du réseau disparaissaient, et l'enregistrement ne
+        # contenait plus de données. Chaque copie est posée juste avant
+        # l'original dont elle prend la place (les j copies déjà insérées
+        # décalent les positions de j) : les nœuds étrangers ne bougent pas.
         copies = [n.clone() for n in voulu]
-        for i in reversed(places):
+        for j, (pos, copie) in enumerate(zip(places, copies)):
+            groupe.insertChildNode(pos + j, copie)
+        for i in places:
             groupe.removeChildNode(enfants[i])
-        for pos, copie in zip(places, copies):
-            groupe.insertChildNode(pos, copie)
         return True
     except Exception as err:
         errlog.ignored(err, "ordre_couches.ranger_groupe")

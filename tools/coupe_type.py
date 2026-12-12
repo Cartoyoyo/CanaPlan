@@ -22,6 +22,7 @@ from collections import Counter
 
 from qgis.PyQt import sip
 from . import i18n
+from . import errlog
 from .graph_utils import _to_float, QGIS_NULL
 
 
@@ -128,16 +129,194 @@ def stats_reseau(couches, reseau, config):
     }
 
 
+# ── Nouvelle planche (ReportLab, maquette coupes_types.html validée) ────────
+# Réglage QgsSettings « CanaPlan/coupe_type_v2 » (défaut vrai) : le PDF A4
+# paysage de la coupe type est la planche de tools/planche_coupe_type_pdf.py.
+# PNG, A3 et portrait restent sur le rendu matplotlib ci-dessous, qui sert
+# aussi de repli automatique si la planche échoue (message au journal).
+CLE_COUPE_V2 = 'CanaPlan/coupe_type_v2'
+
+
+def coupe_v2_active():
+    """Vrai si la nouvelle planche coupe type est activée (défaut : oui)."""
+    try:
+        from qgis.core import QgsSettings
+        return bool(QgsSettings().value(CLE_COUPE_V2, True, type=bool))
+    except Exception as err:
+        errlog.ignored(err, "coupe_type.coupe_v2_active")
+        return True
+
+
+def _profondeur_cubature(couches, config, reseau):
+    """Profondeur de fouille moyenne (m, lit de pose COMPRIS) des conduites
+    selon le calcul de cubature : moyenne des prof_moy des lignes « Conduite »
+    PONDÉRÉE par la longueur 3D (même règle que le sous-total « Conduites » du
+    nouveau rapport de cubature, rapport_donnees._moyenne_ponderee) ; moyenne
+    simple si aucune longueur n'est positive. None si aucune profondeur."""
+    try:
+        from .calc_cubature import calculer_cubature_reseau
+        lignes = calculer_cubature_reseau(couches, config, reseau)
+        paires = [(float(r_['prof_moy']), float(r_.get('l3d') or 0.0)) for r_ in lignes
+                  if r_.get('type') == 'Conduite' and r_.get('prof_moy') is not None]
+        if not paires:
+            return None
+        poids = sum(p for _v, p in paires if p > 0)
+        if poids > 0:
+            return sum(v * p for v, p in paires if p > 0) / poids
+        return sum(v for v, _p in paires) / len(paires)
+    except Exception as err:
+        errlog.ignored(err, "coupe_type._profondeur_cubature")
+        return None
+
+
+def _nom_projet():
+    """Nom du projet CanaPlan (.bet), à défaut titre du projet QGIS."""
+    nom = ''
+    try:
+        from .projet_bet import current_bet_name
+        nom = current_bet_name()
+    except Exception as err:
+        errlog.ignored(err, "coupe_type._nom_projet:bet")
+    if not nom:
+        try:
+            from qgis.core import QgsProject
+            nom = QgsProject.instance().title() or QgsProject.instance().baseName()
+        except Exception as err:
+            errlog.ignored(err, "coupe_type._nom_projet:qgis")
+    return nom or '—'
+
+
+def donnees_planche(couches, config, reseau, stats):
+    """Données PROJET / RESEAUX de la planche (mm réels entiers).
+
+    Profondeur (décision utilisateur) : profondeur moyenne de la cubature
+    (conduites, lit compris, pondérée L3D) si disponible ; sinon la source historique
+    (moyenne TN − fil d'eau des regards de stats_reseau, + lit de pose).
+    TN = TN moyen des regards (stats_reseau) ; TN et profondeur arrondis au
+    centimètre ; fond = TN − profondeur ;
+    fil d'eau (génératrice inférieure en AEP) = fond + lit de pose.
+    La largeur est recalculée pour CETTE profondeur (classe du fascicule et
+    seuil de blindage cohérents avec le dessin). Blindage dessiné seulement
+    en largeur automatique et profondeur >= 1,30 m.
+    Retourne (projet, reseau_planche, source) avec source 'cubature' ou 'regards'.
+    """
+    import datetime
+    from .calc_cubature import (_largeur_tranchee, largeur_auto_actif,
+                                ep_blindage_reseau, dext_aep)
+    from . import planche_coupe_type_pdf as pl
+
+    lang = pl._langue_courante()
+    R = (reseau or '').upper()
+
+    def mm_(v):
+        return int(round(float(v) * 1000.0))
+
+    def cm_(v):
+        # TN et profondeur au centimètre : cotes cohérentes à 2 décimales
+        return int(round(float(v) * 100.0)) * 10
+
+    lit = mm_(config.get('ep_lit_pose', 0.10))
+    tn = cm_(stats['tn'])
+    prof_cub = _profondeur_cubature(couches, config, reseau)
+    if prof_cub is not None and prof_cub > 0:
+        prof, source = cm_(prof_cub), 'cubature'
+    else:
+        prof, source = cm_(stats['tn'] - stats['fe']) + lit, 'regards'
+    fond = tn - prof
+    diam = int(round(stats['diam_mm']))
+    mat = stats.get('materiau') or ''
+    auto = largeur_auto_actif(config, reseau) and R in ('EU', 'EP', 'AEP')
+    largeur = _largeur_tranchee(config, reseau, 'conduite', diam, prof / 1000.0, mat)
+    bl = mm_(ep_blindage_reseau(config, reseau)) if (auto and prof >= 1300) else 0
+    dext = dext_aep(diam, mat) or diam
+    ep_enr = mm_(config.get('ep_enrobage', 0.15))
+    es = mm_(config.get('ep_chaussee_sup', 0.08)) if config.get('chaussee_sup', False) else 0
+    gb = mm_(config.get('ep_chaussee_inf', 0.20)) if config.get('chaussee_inf', False) else 0
+
+    sep = ',' if lang != 'en' else '.'
+    noms = {}
+    m_rem = str(config.get('materiau_remblai', '0/31.5') or '')
+    if m_rem:
+        noms[6] = '%s %s' % (pl.libelle('remblai_pref', lang), m_rem.replace('.', sep))
+    m_ci = str(config.get('materiau_chaussee_inf', 'GB (Grave bitume)') or '')
+    if m_ci and not m_ci.upper().startswith('GB'):
+        noms[4] = m_ci[m_ci.find('(') + 1:m_ci.rfind(')')] if '(' in m_ci and ')' in m_ci else m_ci
+    m_cs = str(config.get('materiau_chaussee_sup', 'Enrobé') or '')
+    if m_cs and m_cs != 'Enrobé':
+        noms[5] = m_cs
+    for cle, cfg_cle in (('enr', 'materiau_enrobage'), ('lit', 'materiau_lit_pose')):
+        m_ = str(config.get(cfg_cle, 'Sable') or '')
+        if m_ and m_.lower() != 'sable':
+            noms[cle] = m_
+
+    if auto:
+        fasc = pl.libelle('fasc_71' if R == 'AEP' else 'fasc_70', lang)
+    else:
+        fasc = pl.libelle('fasc_saisie', lang)
+    pre = 'gi' if R == 'AEP' else 'fe'
+    rz = {
+        'code': R, 'lib': pl.libelle('lib_' + R, lang) if R in ('EU', 'EP', 'AEP') else R,
+        'coul': pl.COUL_RESEAU.get(R, '#1E1E1E'),
+        'mat': mat, 'd': diam, 'L': mm_(largeur),
+        'tn': tn, 'fond': fond, 'fe': fond + lit,
+        'feCourt': pl.libelle(pre + '_court', lang), 'feLong': pl.libelle(pre + '_long', lang),
+        'fasc': fasc,
+        'ep': {'es': es, 'gb': gb, 'enr': int(round(dext)) + ep_enr, 'lit': lit},
+        'fictif': False, 'bl': bl, 'enrSup': ep_enr, 'noms': noms,
+    }
+    if int(round(dext)) != diam:
+        rz['dext'] = int(round(dext))
+    if not auto:
+        rz['blMotif'] = 'saisie'
+    projet = {'nom': _nom_projet(), 'date': datetime.date.today().strftime('%d/%m/%Y'),
+              'echelle': 5, 'indice': 'A', 'echelleCommune': False}
+    return projet, rz, source
+
+
+def _exporter_planche_v2(couches, config, reseau, stats, path):
+    """Écrit la nouvelle planche ; lève une exception en cas d'échec."""
+    from .planche_coupe_type_pdf import generer_planche_coupe_type
+    projet, rz, source = donnees_planche(couches, config, reseau, stats)
+    bilan = generer_planche_coupe_type(projet, [rz], path)
+    # Informations de compte rendu (ignorées par le dessin matplotlib)
+    stats['planche_v2'] = True
+    stats['source_profondeur'] = source
+    stats['profondeur_planche'] = (rz['tn'] - rz['fond']) / 1000.0
+    stats['echelle_planche'] = bilan[0]['echelle'] if bilan else None
+
+
 def exporter_coupe_type(couches, config, reseau, out_dir,
                         fmt='pdf', paper='a4_paysage', parent=None):
     """Écrit la coupe type du réseau dans out_dir.
 
     Retourne (chemin, stats) en cas de succès, (None, None) si le réseau
     ne fournit pas de quoi construire une coupe.
+
+    PDF A4 paysage : nouvelle planche (planche_coupe_type_pdf) si le réglage
+    CanaPlan/coupe_type_v2 est vrai (défaut) ; en cas d'exception, repli
+    automatique sur le rendu matplotlib ci-dessous, inchangé.
     """
     stats = stats_reseau(couches, reseau, config)
     if stats is None:
         return None, None
+
+    ext_v2 = 'png' if (fmt or 'pdf').lower() == 'png' else 'pdf'
+    if ext_v2 == 'pdf' and paper == 'a4_paysage' and coupe_v2_active():
+        path_v2 = os.path.join(out_dir, f"coupe_type_{reseau}.pdf")
+        try:
+            _exporter_planche_v2(couches, config, reseau, stats, path_v2)
+            return path_v2, stats
+        except Exception as err:
+            try:
+                import traceback
+                from qgis.core import QgsMessageLog, Qgis
+                QgsMessageLog.logMessage(
+                    f"Coupe type {reseau} : nouvelle planche impossible "
+                    f"({type(err).__name__}: {err}) — ancien rendu utilisé.\n"
+                    f"{traceback.format_exc()}",
+                    "CanaPlan", Qgis.MessageLevel.Warning)
+            except Exception as err_log:
+                errlog.ignored(err_log, "coupe_type.exporter_coupe_type:journal")
 
     from ..gui.coupe_transversale_dialog import (
         CoupeTransversaleDialog, PAPER_SIZES,

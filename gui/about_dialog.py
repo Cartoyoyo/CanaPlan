@@ -1,8 +1,8 @@
 import configparser
 import os
 
-from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtCore import Qt, QUrl
+from qgis.PyQt.QtGui import QDesktopServices, QIcon
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
 )
@@ -22,6 +22,16 @@ class AboutDialog(QDialog):
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
         self._build_ui()
+
+    def _url_readme(self):
+        """Page du README sur GitHub (branche master), d'après metadata.txt."""
+        homepage = (self._read_metadata().get("homepage") or "").rstrip("/")
+        return f"{homepage}/blob/master/README.md" if homepage else ""
+
+    def _ouvrir_readme(self):
+        url = self._url_readme()
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
 
     def _read_metadata(self):
         config = configparser.ConfigParser()
@@ -72,7 +82,8 @@ class AboutDialog(QDialog):
         # Le badge « langues » annonce l'interface du plugin, traduite en
         # FR / EN / ES / PT / DE ; un badge « docs » ne couvrirait que la
         # documentation.
-        readme_url = f"{meta['homepage']}/blob/main/README.md" if meta["homepage"] else "README.md"
+        # Le dépôt n'a que la branche « master » : /blob/main/ donnait une 404.
+        readme_url = self._url_readme()
         icon_dir = os.path.join(self.plugin_dir, "icon")
         qgis_badge = os.path.join(icon_dir, "badge-qgis.png").replace("\\", "/")
         stareau_badge = os.path.join(icon_dir, "badge-stareau.png").replace("\\", "/")
@@ -139,8 +150,13 @@ class AboutDialog(QDialog):
         btn_close.setDefault(True)
         btn_close.setFixedWidth(100)
         btn_close.clicked.connect(self.accept)
+        btn_doc = QPushButton(i18n.tr('ap_documentation'))
+        self.btn_doc = btn_doc
+        btn_doc.setToolTip(self._url_readme())
+        btn_doc.clicked.connect(self._ouvrir_readme)
         btn_row = QHBoxLayout()
         btn_row.addStretch()
+        btn_row.addWidget(btn_doc)
         btn_row.addWidget(btn_close)
         btn_row.addStretch()
         layout.addLayout(btn_row)

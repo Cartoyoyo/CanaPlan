@@ -697,6 +697,9 @@ class ProjectWizardDialog(QDialog):
         project = QgsProject.instance()
         crs = self._address_page.crs()
         terr.definir(self._address_page.territoire(), project)
+        # Un projet neuf part toujours en mode d'affichage « projet ».
+        from ..tools import mode_affichage
+        mode_affichage.definir_mode(mode_affichage.MODE_PROJET, project)
         project.setCrs(crs)
         self._plugin.appliquer_territoire()
 

@@ -840,6 +840,9 @@ class ReseauAssainissementPlugin(QObject):
             couches[role] = layer
 
         if crees:
+            # Regards et branchements au-dessus, conduites en dernier
+            from .tools.ordre_couches import ranger_groupe
+            ranger_groupe(reseau)
             # Projet déjà adossé à un GeoPackage : les nouvelles couches y vont
             # tout de suite, au lieu de rester en mémoire jusqu'à l'enregistrement.
             try:
@@ -934,6 +937,24 @@ class ReseauAssainissementPlugin(QObject):
     def _apply_style(self, layer, role, reseau):
         """Applique la symbologie selon le role et le reseau."""
         color = self.COLORS[reseau]
+
+        if role in ('regard', 'tabouret'):
+            # Mode CAO du projet : symboles CanaTopo sur les points (les
+            # conduites et branchements ne changent pas). Tout échec retombe
+            # sur le rendu « projet » plus bas : un ouvrage ne disparaît jamais.
+            from .tools import mode_affichage
+            if mode_affichage.est_cao():
+                try:
+                    if (reseau == 'EP' and role == 'regard'
+                            and layer.fields().indexOf('type') < 0):
+                        self._ensure_fields(layer, role, reseau)
+                    from .tools.style_cao import appliquer_style_cao
+                    if appliquer_style_cao(layer, role, reseau, color):
+                        layer.triggerRepaint()
+                        return
+                except Exception as _err:
+                    errlog.ignored(_err, "main._apply_style:mode_cao",
+                                   level=Qgis.MessageLevel.Warning)
 
         if reseau == 'EP' and role == 'regard':
             # Migration douce : une couche regard_EP d'un ancien .bet n'a pas

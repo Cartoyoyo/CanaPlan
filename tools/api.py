@@ -832,6 +832,8 @@ def nouveau_projet(adresse=None, dossier=None, nom=None, fonds=None,
 
     # Le territoire d'abord : il décide du service qui géocode l'adresse.
     t = terr.definir(territoire or terr.defaut(), projet)
+    from . import mode_affichage
+    mode_affichage.definir_mode(mode_affichage.MODE_PROJET, projet)
     infos = {}
     if adresse:
         infos = globals()["adresse"](adresse)

@@ -487,6 +487,7 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
         groups_visibility[reseau] = grp.isVisible() if grp else True
 
     # Phase 4 : création de l'archive .bet
+    from . import mode_affichage
     # (ZIP : metadata.json + data.gpkg + fonds/)
     step(i18n.tr('bet_compression'))
 
@@ -519,6 +520,9 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
         "force_all_labels":    force_all_labels,
         "label_display_prefs": label_display_prefs,
         "fonds":               fonds_entries,
+        # Mode d'affichage du projet (« projet » ou « cao ») : appartient au
+        # projet, pas au poste. Absent des .bet d'avant = « projet ».
+        "mode_affichage":      mode_affichage.mode_courant(project),
     }
 
     # Réglages de cubature du projet (largeurs, lit de pose, remblai...). Bloc
@@ -610,6 +614,10 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
                     visibility_state.get(layer_name, True))
         else:
             errors.append(i18n.tr('bet_err_recharge', couche=layer_name))
+
+    # Regards et branchements au-dessus, conduites en dernier
+    from .ordre_couches import ranger_tous
+    ranger_tous(_RESEAUX, project)
 
     # Réapplique taille, champs et visibilité sur les couches rechargées
     full_prefs = prefs_from_dict(label_display_prefs) if label_display_prefs else None
@@ -746,6 +754,12 @@ def load_projet(plugin, iface, bet_path=None):
         iface.mapCanvas().setDestinationCrs(crs_bet)
     plugin.appliquer_territoire()
 
+    # Mode d'affichage du .bet, posé AVANT les couches (leur style en dépend) :
+    # écrit explicitement même s'il manque, sinon le mode du projet précédent
+    # resterait en place (un .bet d'avant = mode « projet »).
+    from . import mode_affichage
+    mode_affichage.definir_mode(bet_data.get('mode_affichage'), project)
+
     # Réglages de cubature du .bet. Ce chargement ne passe pas par
     # QgsProject.clear() : on vide donc explicitement ceux du projet précédent
     # (un .bet sans bloc suit les réglages du poste, sans reste de l'autre).
@@ -807,6 +821,10 @@ def load_projet(plugin, iface, bet_path=None):
                 node.setItemVisibilityChecked(
                     visibility_state.get(layer_name, True))
             loaded += 1
+
+    # Regards et branchements au-dessus, conduites en dernier
+    from .ordre_couches import ranger_tous
+    ranger_tous(_RESEAUX, project)
 
     # Variables de style AEP (identifiants des couches chargées).
     plugin._couches_si_presentes("AEP")

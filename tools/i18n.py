@@ -439,6 +439,20 @@ TR = {
         'pt': 'Nenhum projeto CanaPlan está aberto. Abra ou guarde um projeto .bet e tente novamente.',
         'de': 'Kein CanaPlan-Projekt ist geöffnet. Öffnen oder speichern Sie ein .bet-Projekt und versuchen Sie es erneut.',
     },
+    'tc_inchange': {
+        'fr': "Projet inchangé depuis le dernier transfert : le fichier existant est envoyé sans nouvel enregistrement.",
+        'en': 'Project unchanged since the last transfer: the existing file is sent without saving again.',
+        'es': 'Proyecto sin cambios desde la última transferencia: se envía el archivo existente sin volver a guardar.',
+        'pt': 'Projeto sem alterações desde a última transferência: o ficheiro existente é enviado sem nova gravação.',
+        'de': 'Projekt seit der letzten Übertragung unverändert: Die vorhandene Datei wird ohne erneutes Speichern gesendet.',
+    },
+    'tc_enregistre_en': {
+        'fr': 'Projet enregistré en {secondes} s.',
+        'en': 'Project saved in {secondes} s.',
+        'es': 'Proyecto guardado en {secondes} s.',
+        'pt': 'Projeto guardado em {secondes} s.',
+        'de': 'Projekt in {secondes} s gespeichert.',
+    },
     'tc_enregistrement_echec': {
         'fr': "Le projet n'a pas été enregistré. Le transfert est annulé.",
         'en': 'The project was not saved. The transfer is cancelled.',
@@ -769,6 +783,11 @@ TR = {
     'fermer': {
         'fr': "Fermer", 'en': "Close", 'es': "Cerrar",
         'pt': "Fechar", 'de': "Schließen",
+    },
+    'ap_documentation': {
+        'fr': "Documentation (README)", 'en': "Documentation (README)",
+        'es': "Documentación (README)", 'pt': "Documentação (README)",
+        'de': "Dokumentation (README)",
     },
     'erreur': {
         'fr': "Erreur", 'en': "Error", 'es': "Error",
@@ -1810,6 +1829,45 @@ TR = {
     'qc_apparence_classique': {
         'fr': "Classique", 'en': "Classic", 'es': "Clásica", 'pt': "Clássica",
         'de': "Klassisch",
+    },
+    'qc_mode_affichage': {
+        'fr': "Mode d'affichage du projet", 'en': "Project display mode",
+        'es': "Modo de visualización del proyecto",
+        'pt': "Modo de exibição do projeto",
+        'de': "Anzeigemodus des Projekts",
+    },
+    'qc_mode_projet': {
+        'fr': "Projet — dessiner et concevoir (ronds)",
+        'en': "Design — draw and design (circles)",
+        'es': "Proyecto — dibujar y diseñar (círculos)",
+        'pt': "Projeto — desenhar e conceber (círculos)",
+        'de': "Entwurf — zeichnen und planen (Kreise)",
+    },
+    'qc_mode_cao': {
+        'fr': "CAO — plan de récolement (symboles CanaTopo)",
+        'en': "CAD — as-built plan (CanaTopo symbols)",
+        'es': "CAD — plano de replanteo (símbolos CanaTopo)",
+        'pt': "CAD — planta de levantamento (símbolos CanaTopo)",
+        'de': "CAD — Bestandsplan (CanaTopo-Symbole)",
+    },
+    'qc_mode_affichage_tip': {
+        'fr': "Enregistré dans le projet (.bet) et appliqué à l'écran, aux "
+              "PDF et aux DXF. Seuls les regards, tabourets, équipements et "
+              "appareils changent de dessin ; conduites, branchements et "
+              "étiquettes restent identiques.",
+        'en': "Saved in the project (.bet) and applied on screen, in PDF and "
+              "in DXF. Only manholes, boxes, fittings and appliances change "
+              "their drawing; pipes, service lines and labels stay the same.",
+        'es': "Se guarda en el proyecto (.bet) y se aplica en pantalla, PDF y "
+              "DXF. Solo cambian de dibujo las arquetas, tabureles, equipos y "
+              "aparatos; tuberías, acometidas y etiquetas no cambian.",
+        'pt': "Guardado no projeto (.bet) e aplicado no ecrã, em PDF e em DXF. "
+              "Só as caixas, taburetes, equipamentos e aparelhos mudam de "
+              "desenho; condutas, ramais e etiquetas não mudam.",
+        'de': "Wird im Projekt (.bet) gespeichert und auf dem Bildschirm, im "
+              "PDF und im DXF angewendet. Nur Schächte, Hausanschlussschächte, "
+              "Ausstattungen und Armaturen ändern ihre Darstellung; Leitungen, "
+              "Anschlüsse und Beschriftungen bleiben gleich.",
     },
     'qc_interface_coloree_tip': {
         'fr': "Sections du panneau latéral sur fond de couleur (EU rouge, EP bleu, AEP turquoise…). Le choix est gardé pour les prochaines sessions.",
@@ -2949,6 +3007,23 @@ TR = {
     'exp_cub_contenu': {
         'fr': "Contenu :", 'en': "Content:", 'es': "Contenido:",
         'pt': "Conteúdo:", 'de': "Inhalt:",
+    },
+    'exp_cub_remblai': {
+        'fr': "Détail remblai", 'en': "Backfill breakdown",
+        'es': "Desglose del relleno", 'pt': "Decomposição do aterro",
+        'de': "Verfüllungsaufteilung",
+    },
+    'exp_cub_remblai_note': {
+        'fr': "Ajoute lit de pose, enrobage, chaussée et volume de remblai "
+              "(PDF en paysage).",
+        'en': "Adds bedding, surround, roadway and backfill volume "
+              "(landscape PDF).",
+        'es': "Añade cama, recubrimiento, calzada y volumen de relleno "
+              "(PDF horizontal).",
+        'pt': "Acrescenta leito, envolvimento, faixa e volume de aterro "
+              "(PDF em paisagem).",
+        'de': "Fügt Bettung, Ummantelung, Fahrbahn und Verfüllvolumen hinzu "
+              "(PDF im Querformat).",
     },
     'exp_cub_formats': {
         'fr': "Formats :", 'en': "Formats:", 'es': "Formatos:",

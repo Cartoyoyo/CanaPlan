@@ -29,6 +29,25 @@ _STATE_ROTATE = 1   # ancrage fixé, rectangle pivote autour du centre
 # Passer à False pour la couper sans rien retirer d'autre.
 _CHRONO = True
 
+# Clés de source de couche qui portent un secret (identifiant, mot de passe,
+# jeton) : jamais écrites en clair dans le journal, qui finit souvent copié
+# dans un ticket ou une capture.
+_CLES_SECRETES = r"(username|user|password|passwd|pwd|token|access_token|apikey|api_key|key|authkey)"
+
+
+def _source_masquee(source):
+    """Source de couche affichable : valeurs secrètes remplacées par ***,
+    sous forme clé=valeur (séparateur & ou espace) comme en paramètre d'URL
+    encodé (%3D … %26)."""
+    import re
+    texte = str(source)
+    texte = re.sub(r"(?i)(?<![a-z])%s=([^&\s]*)" % _CLES_SECRETES, r"\1=***", texte)
+    texte = re.sub(r"(?i)(?<![a-z])%s%%3D(.*?)(?=%%26|&|\s|$)" % _CLES_SECRETES,
+                   r"\1%3D***", texte)
+    # identifiants dans l'URL elle-même : https://user:motdepasse@hote
+    texte = re.sub(r"(?i)(://)[^/@\s:]+:[^/@\s]*@", r"\1***:***@", texte)
+    return texte
+
 
 class _Chrono:
     """Chronomètre d'étapes, déversé dans le journal QGIS.
@@ -1028,7 +1047,7 @@ class PrintTool(QgsMapTool):
                     # Le format demande et le mode de tuilage pesent bien plus
                     # lourd que tout le reste : on veut les voir.
                     try:
-                        chrono.log("      source: %s" % lyr.source())
+                        chrono.log("      source: %s" % _source_masquee(lyr.source()))
                     except Exception as _err:
                         errlog.ignored(_err, "print_tool._generate_pdf:782")
                 else:

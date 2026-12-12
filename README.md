@@ -13,7 +13,7 @@
 **Plugin QGIS de dessin topologique de réseaux d'assainissement et d'eau potable — EU / EP / AEP, du tracé terrain à la livraison StaR-Eau**
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.40%2B%20%7C%204.x-green?logo=qgis&logoColor=white)](https://qgis.org)
-[![Version](https://img.shields.io/badge/version-2.6.1-blue)](#-changelog)
+[![Version](https://img.shields.io/badge/version-2.7.0-blue)](#-changelog)
 [![Qt](https://img.shields.io/badge/Qt-5%20%7C%206-brightgreen?logo=qt&logoColor=white)](https://qgis.org)
 [![StaR-Eau](https://img.shields.io/badge/StaR--Eau-V2024%20CNIG%2FASTEE-orange)](#-export-star-eau-cnig--astee-v2024)
 [![Langues](https://img.shields.io/badge/langues-FR%20%7C%20EN%20%7C%20ES%20%7C%20PT%20%7C%20DE-purple)](#-langues--languages)
@@ -2312,7 +2312,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
-| **Prochaine version** *(à publier)* | **Mode d'affichage Projet / CAO** (regards, tabourets, équipements EP et appareils AEP en ronds ou en symboles CanaTopo, par projet, à l'écran, au PDF et au DXF) — **Rapport PDF de cubature refondu** (synthèse puis une page par réseau) et **coupe type A4 paysage** à l'échelle — **plan de coupe et dessinateur de coupes** refaits au style de la coupe type (page entière, épaisseurs cotées, cartouche, échelle automatique) — couches rangées dans la légende (conduites en dernier) — captures et corrections du README (le DWG n'est plus converti) |
+| **2.7.0** | **Mode d'affichage Projet / CAO** (regards, tabourets, équipements EP et appareils AEP en ronds ou en symboles CanaTopo, par projet, à l'écran, au PDF et au DXF) — **Rapport PDF de cubature refondu** (synthèse puis une page par réseau) et **coupe type A4 paysage** à l'échelle — **plan de coupe et dessinateur de coupes** refaits au style de la coupe type (page entière, épaisseurs cotées, cartouche, échelle automatique) — couches rangées dans la légende (conduites en dernier) — captures et corrections du README (le DWG n'est plus converti) |
 | **2.6.1** | **Largeur de tranchée selon le fascicule** 70-I (EU/EP) ou 71 (AEP) : profondeur moyenne, blindage par bloc, coupe type et tableau (ⓘ) — **cubature** : profondeurs mini / maxi / moyenne, remblai fiabilisé (diamètre manquant, tranchée trop étroite, Dext de la fonte), réglages enregistrés dans le `.bet` — **croisements** entre réseaux avec écart vertical — **équipements EP** (grilles, avaloirs, caniveaux) — **piquages** EU/EP numérotés et étiquetés — correctifs : masquage des étiquettes, compteurs AEP, conduites fusionnées à la suppression d'un regard, pentes recalculées, export Excel |
 | **2.6** | **Import DXF** repense (tableau calque + type d'objet, apercu, import de la seule selection) — **Courbes de niveau** depuis le MNT IGN, altitude dans le DXF — **export DXF** : etiquettes encadrees et lignes de rappel, hachures corrigees, unites en metres — **Magic Box** : reseaux ecartes de 1 m, EU et EP dans la meme tranchee — **SchemAEP** : nouvelle interface — correctifs : sens des conduites a la renumerotation, cubature et profondeur AEP au piquage, contre-pentes signalees |
 | **2.5** | **Transfert CanaTopo** par QR code (trois etapes, chiffre, reseau local) — fond **OpenTopoMap** — **Enregistrer sous** en une seule fenetre — couches de releve rechargees a la place des anciennes et au-dessus des fonds raster |
@@ -2338,7 +2338,7 @@ CanaPlan/
 <details>
 <summary>Détail complet des versions</summary>
 
-### Prochaine version (à publier)
+### 2.7.0
 
 - **Mode d'affichage Projet / CAO** : nouvelle liste « Mode d'affichage du projet » (Configuration rapide ▸ Interface). Mode CAO = regards, tabourets, équipements EP et appareils AEP en symboles CanaTopo creux ; conduites, branchements et étiquettes inchangés. Le mode est écrit dans le `.bet` (clé `mode_affichage`) ; un projet sans clé ou neuf reste en mode Projet. Voir [🎛️ Mode d'affichage Projet / CAO](#-mode-daffichage-projet--cao).
 - **Export DXF et PDF en mode CAO** : le PDF suit le rendu des couches ; le DXF écrit les symboles en blocs creux à la taille terrain (les blocs `BET_*` ne portent plus que les attributs) et ajoute les traits parfaitement horizontaux ou verticaux (barreaux de grille, avaloir) que l'export QGIS omet.

@@ -139,23 +139,98 @@ def _avertir(parent, texte):
     QMessageBox.warning(parent, i18n.tr('transfert_canatopo'), texte)
 
 
+# Empreinte du projet juste après le dernier enregistrement fait pour un
+# transfert : {chemin normalisé: (empreinte, projet « modifié » ?)}.
+_APRES_ENREGISTREMENT = {}
+
+
+def _empreinte(chemin):
+    """Résumé de ce qui part dans le .bet, ou None si on ne peut pas le garantir.
+
+    Couvre le fichier .bet, le GeoPackage de session (et son journal WAL, où
+    atterrissent les modifications de données), la liste et la visibilité des
+    couches, et le style + l'étiquetage de chaque couche CanaPlan. Une couche
+    encore en mémoire ou en cours d'édition rend l'empreinte invalide : on
+    enregistre alors, par prudence.
+    """
+    import hashlib
+    from qgis.PyQt.QtXml import QDomDocument
+    projet = QgsProject.instance()
+    gpkg = projet_bet.gpkg_de_session()
+    if not gpkg:
+        return None
+    h = hashlib.blake2b(digest_size=20)
+    h.update(repr((_signature(chemin), _signature(gpkg),
+                   _signature(gpkg + '-wal'))).encode())
+    racine = projet.layerTreeRoot()
+    h.update(repr(sorted((n.layerId(), bool(n.itemVisibilityChecked()))
+                         for n in racine.findLayers())).encode())
+    for reseau in projet_bet._RESEAUX:
+        for role in projet_bet._ROLES:
+            couche = projet.mapLayer(get_layer_id(role, reseau) or '')
+            if couche is None:
+                continue
+            if couche.providerType() != 'ogr' or couche.isModified():
+                return None
+            doc = QDomDocument()
+            couche.exportNamedStyle(doc)
+            h.update(doc.toString().encode('utf-8', 'replace'))
+    return h.hexdigest()
+
+
+def _inchange(chemin):
+    """Vrai si le projet n'a pas bougé depuis le dernier enregistrement fait ici."""
+    memo = _APRES_ENREGISTREMENT.get(_norm(chemin))
+    if not memo or not chemin or not os.path.exists(chemin):
+        return False
+    empreinte, etait_modifie = memo
+    if QgsProject.instance().isDirty() and not etait_modifie:
+        return False
+    actuelle = _empreinte(chemin)
+    return actuelle is not None and actuelle == empreinte
+
+
+def _enregistrer(plugin):
+    """Enregistre le projet, carte gelée : pendant la sauvegarde, la barre de
+    progression fait tourner la boucle d'évènements, qui servirait aussi les
+    rendus de fond de la carte (ortho, WMS) et rallongerait l'attente."""
+    canevas = plugin.iface.mapCanvas()
+    deja_gele = canevas.isFrozen()
+    canevas.freeze(True)
+    try:
+        plugin.run_enregistrer_projet()
+    finally:
+        if not deja_gele:
+            canevas.freeze(False)
+            canevas.refresh()
+
+
 def preparer_fichier(plugin):
-    """Enregistre le projet ouvert et rend le chemin du .bet à servir, ou None.
+    """Rend le chemin du .bet à servir, ou None.
 
     La tablette reçoit toujours le projet affiché : aucune question n'est posée.
-    La version précédente reste dans le fichier .bak1.
+    Si rien n'a changé depuis le dernier transfert, le .bet existant est servi
+    tel quel ; sinon le projet est enregistré (la version précédente reste dans
+    le fichier .bak1).
     """
     parent = plugin.iface.mainWindow()
     if not _projet_ouvert():
         _avertir(parent, i18n.tr('tc_aucun_projet'))
         return None
 
+    debut = time.perf_counter()
     chemin = chemin_bet_courant()
+    if chemin and _bet_lisible(chemin) and _inchange(chemin):
+        plugin.iface.messageBar().pushMessage(
+            i18n.tr('transfert_canatopo'), i18n.tr('tc_inchange'),
+            level=Qgis.MessageLevel.Info, duration=6)
+        return chemin
+
     avant = (_norm(chemin), _signature(chemin) if chemin else None)
     # L'action d'enregistrement ne rend rien, même en cas d'échec : on constate
     # le résultat sur le disque. Le chemin est relu, car elle a pu passer par
     # « Enregistrer sous ».
-    plugin.run_enregistrer_projet()
+    _enregistrer(plugin)
     chemin = chemin_bet_courant()
     apres = (_norm(chemin), _signature(chemin) if chemin else None)
     if apres[1] is None or apres == avant:
@@ -164,6 +239,19 @@ def preparer_fichier(plugin):
     if not _bet_lisible(chemin):
         _avertir(parent, i18n.tr('tc_fichier_illisible', chemin=chemin))
         return None
+    try:
+        empreinte = _empreinte(chemin)
+        if empreinte is not None:
+            _APRES_ENREGISTREMENT[_norm(chemin)] = (
+                empreinte, QgsProject.instance().isDirty())
+        else:
+            _APRES_ENREGISTREMENT.pop(_norm(chemin), None)
+    except Exception as err:
+        errlog.ignored(err, "transfert_dialog.preparer_fichier:empreinte")
+    plugin.iface.messageBar().pushMessage(
+        i18n.tr('transfert_canatopo'),
+        i18n.tr('tc_enregistre_en', secondes='%.1f' % (time.perf_counter() - debut)),
+        level=Qgis.MessageLevel.Info, duration=6)
     return chemin
 
 

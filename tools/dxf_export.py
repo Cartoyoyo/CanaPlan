@@ -218,7 +218,7 @@ def run_export_dxf_with_ui(iface, dxf_path, extent, scale, *,
         try:
             from .dxf_postprocess import add_point_symbols
             # Symboles ponctuels d'abord (z-order inférieur aux étiquettes)
-            n_symbols = add_point_symbols(dxf_path)
+            n_symbols = add_point_symbols(dxf_path, scale)
         except Exception as exc:
             iface.messageBar().pushMessage(
                 i18n.tr('pt_export_dxf'),

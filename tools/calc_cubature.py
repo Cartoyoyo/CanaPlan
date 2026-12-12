@@ -349,7 +349,8 @@ def _make_result(id_, type_, reseau, nom_debut, nom_fin, l2d, l3d, pente_pct,
                  err_debut=False, err_fin=False, vol_lit_pose=None,
                  vol_conduite=None, vol_enrobage=None, vol_chaussee_inf=None,
                  vol_chaussee_sup=None, vol_remblai=None,
-                 err_diametre=False, err_tranchee_etroite=False):
+                 err_diametre=False, err_tranchee_etroite=False,
+                 fe_debut=None, fe_fin=None, type_debut=None, type_fin=None):
     prof_moy = None
     if prof_debut is not None and prof_fin is not None:
         prof_moy = (prof_debut + prof_fin) / 2.0
@@ -407,7 +408,32 @@ def _make_result(id_, type_, reseau, nom_debut, nom_fin, l2d, l3d, pente_pct,
         'err_fin': err_fin,
         'err_diametre': err_diametre,
         'err_tranchee_etroite': err_tranchee_etroite,
+        # Rapport de cubature (tools/rapport_donnees.py) : cote du fil d'eau
+        # REELLE aux extremites (m NGF ; AEP : generatrice inferieure), lue
+        # avant tout repli de profondeur, et code brut du champ `type` de
+        # l'ouvrage (EP, AEP ; None en EU). Aucun calcul ne s'en sert.
+        'fe_debut': _r(fe_debut),
+        'fe_fin': _r(fe_fin),
+        'type_debut': type_debut,
+        'type_fin': type_fin,
     }
+
+
+def _type_ouvrage(feat):
+    """Code brut du champ `type` d'un regard ou d'un tabouret, ou None.
+
+    EU n'a pas ce champ ; NULL et vide valent None (jamais le NULL de QGIS,
+    que json.dumps refuse). Sert au rapport seulement."""
+    if feat is None:
+        return None
+    try:
+        val = feat['type']
+    except (KeyError, IndexError):
+        return None
+    if val is None or (QGIS_NULL is not None and val == QGIS_NULL):
+        return None
+    s = str(val).strip()
+    return s or None
 
 
 def _nom_regard(feat):
@@ -484,6 +510,9 @@ def calculer_cubature_troncon(conduite_feat, regard_start, regard_end, config, r
         vol_lit_pose=v_lit, vol_conduite=v_cond, vol_enrobage=v_enr,
         vol_chaussee_inf=v_inf, vol_chaussee_sup=v_sup, vol_remblai=v_remb,
         err_diametre=e_diam, err_tranchee_etroite=e_etroit,
+        fe_debut=fe_start, fe_fin=fe_end,
+        type_debut=_type_ouvrage(regard_start),
+        type_fin=_type_ouvrage(regard_end),
     )
 
 
@@ -585,6 +614,9 @@ def calculer_cubature_branchement(br_feat, tabouret_feat, config, reseau,
         vol_lit_pose=v_lit, vol_conduite=v_cond, vol_enrobage=v_enr,
         vol_chaussee_inf=v_inf, vol_chaussee_sup=v_sup, vol_remblai=v_remb,
         err_diametre=e_diam, err_tranchee_etroite=e_etroit,
+        fe_debut=cote_piquage, fe_fin=z_end,
+        type_debut=_type_ouvrage(regard_proche),
+        type_fin=_type_ouvrage(tabouret_feat),
     )
 
 

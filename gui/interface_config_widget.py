@@ -49,6 +49,17 @@ class InterfaceConfigWidget(QWidget):
         self.combo_apparence.setToolTip(i18n.tr('qc_interface_coloree_tip'))
         self.combo_apparence.currentIndexChanged.connect(self._colorer_apercu)
         form.addRow(i18n.tr('qc_apparence'), self.combo_apparence)
+
+        # Mode d'affichage du PROJET ouvert (pas une préférence du poste) :
+        # « projet » = ronds, « cao » = symboles CanaTopo (tools/mode_affichage).
+        from ..tools import mode_affichage as MA
+        self.combo_mode = QComboBox()
+        self.combo_mode.addItem(i18n.tr('qc_mode_projet'), MA.MODE_PROJET)
+        self.combo_mode.addItem(i18n.tr('qc_mode_cao'), MA.MODE_CAO)
+        self.combo_mode.setCurrentIndex(
+            max(0, self.combo_mode.findData(MA.mode_courant())))
+        self.combo_mode.setToolTip(i18n.tr('qc_mode_affichage_tip'))
+        form.addRow(i18n.tr('qc_mode_affichage'), self.combo_mode)
         layout.addWidget(general)
 
         # ── Panneau latéral ─────────────────────────────────────────────
@@ -189,6 +200,12 @@ class InterfaceConfigWidget(QWidget):
     def save_settings(self, plugin=None):
         PP.enregistrer(self.preferences())
         PP.definir_interface_coloree(bool(self.combo_apparence.currentData()))
+        from ..tools import mode_affichage as MA
+        mode = self.combo_mode.currentData()
+        if mode != MA.mode_courant():
+            MA.definir_mode(mode)
+            if plugin is not None:
+                MA.reappliquer_styles(plugin)
         panneau = getattr(plugin, 'side_panel', None) if plugin else None
         if panneau is not None:
             panneau.reconstruire()

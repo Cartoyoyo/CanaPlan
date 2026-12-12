@@ -143,6 +143,11 @@ class ExportDialog(QDialog):
         self.cub_conduites.setChecked(True)
         self.cub_branchements = QCheckBox(i18n.tr('cb_branchements'))
         self.cub_branchements.setChecked(True)
+        # Coché par défaut, comme dans « tout en un » : sans lui, le PDF et
+        # le récapitulatif XLSX ne montraient que le déblai.
+        self.cub_remblai = QCheckBox(i18n.tr('exp_cub_remblai'))
+        self.cub_remblai.setToolTip(i18n.tr('exp_cub_remblai_note'))
+        self.cub_remblai.setChecked(True)
 
         self.cub_pdf = QCheckBox("PDF")
         self.cub_pdf.setChecked(True)
@@ -155,7 +160,7 @@ class ExportDialog(QDialog):
                                       *self.cub_reseaux.values())
         box.addWidget(_hrow(
             QLabel(i18n.tr('exp_cub_contenu')),
-            self.cub_conduites, self.cub_branchements, _vsep(),
+            self.cub_conduites, self.cub_branchements, self.cub_remblai, _vsep(),
             QLabel(i18n.tr('exp_cub_formats')),
             self.cub_pdf, self.cub_xlsx, self.cub_csv))
 
@@ -414,6 +419,7 @@ class ExportDialog(QDialog):
             'cubature_reseaux':      [r for r, c in self.cub_reseaux.items() if c.isChecked()],
             'cubature_conduites':    self.cub_conduites.isChecked(),
             'cubature_branchements': self.cub_branchements.isChecked(),
+            'cubature_remblai':      self.cub_remblai.isChecked(),
             'cubature_pdf':          self.cub_pdf.isChecked(),
             'cubature_xlsx':         self.cub_xlsx.isChecked(),
             'cubature_csv':          self.cub_csv.isChecked(),

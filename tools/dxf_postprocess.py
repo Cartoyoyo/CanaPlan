@@ -436,7 +436,189 @@ def _xdata_to_attrs(xdata_tags):
     return attrs
 
 
-def _build_point_symbol_index():
+def _couche_symboles_cao(lyr):
+    """True si la couche est en mode d'affichage « CAO » : symboles SVG
+    CanaTopo posés par style_cao.
+
+    QgsDxfExport écrit déjà ces symboles (cercle + cadre carré, grilles,
+    vannes...) à la bonne taille terrain, sous forme d'INSERT de blocs
+    `symbolLayerN`, creux. Le bloc BET_* ne doit alors porter QUE les
+    attributs (XDATA, ATTDEF) : un disque ou un carré plein masquerait le
+    dessin CAO. Le test combine le mode du projet et la présence d'un
+    symbole SVG dans le rendu : si le style CAO n'a pas pu être posé (repli
+    sur le rendu « projet »), le bloc dessine comme avant.
+    """
+    try:
+        from . import mode_affichage
+        if not mode_affichage.est_cao():
+            return False
+        from qgis.core import QgsRenderContext, QgsSvgMarkerSymbolLayer
+        renderer = lyr.renderer()
+        if renderer is None:
+            return False
+        for sym in renderer.symbols(QgsRenderContext()):
+            for i in range(sym.symbolLayerCount()):
+                if isinstance(sym.symbolLayer(i), QgsSvgMarkerSymbolLayer):
+                    return True
+    except Exception as _err:
+        errlog.ignored(_err, "dxf_postprocess._couche_symboles_cao")
+    return False
+
+
+# --- Mode CAO : traits droits que QgsDxfExport perd -------------------------
+# QgsDxfExport (QGIS 3.44) n'écrit pas un tracé SVG ouvert à 2 points parfaitement
+# vertical ou horizontal (emprise d'aire nulle) : les barreaux des grilles
+# (ep_01, ep_03, ep_05, ep_07) et les traits de l'avaloir (ep_06) manquent dans
+# le DXF, alors que le même tracé incliné de 0,0001 est bien écrit. On les
+# ajoute donc ici, un bloc BET_CAO_* par symbole, sur le calque de l'ouvrage.
+_RE_NB = r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?'
+_RE_SVG_PATH = re.compile(r'<path\b[^>]*>')
+_RE_SVG_D = re.compile(r'\bd="([^"]*)"')
+_RE_SVG_TRAIT = re.compile(
+    rf'^\s*M\s*({_RE_NB})[\s,]+({_RE_NB})\s*L\s*({_RE_NB})[\s,]+({_RE_NB})\s*$')
+_BOITE_SVG = 40.0              # côté du viewBox des SVG CanaTopo
+_TRAITS_SVG_CACHE = {}
+
+
+def _traits_droits_svg(chemin):
+    """Traits droits horizontaux/verticaux d'un SVG CanaTopo, en coordonnées
+    du viewBox 40 x 40 : [((x1, y1), (x2, y2)), ...]. Lecture par expression
+    régulière (pas d'analyseur XML). Les SVG qui ont des groupes <g> (donc des
+    transformations) sont ignorés : aucun de leurs tracés n'est concerné."""
+    if chemin in _TRAITS_SVG_CACHE:
+        return _TRAITS_SVG_CACHE[chemin]
+    traits = []
+    try:
+        with open(chemin, encoding='utf-8') as f:
+            texte = f.read()
+        if '<g' not in texte:
+            for balise in _RE_SVG_PATH.findall(texte):
+                if 'stroke="none"' in balise:
+                    continue
+                m_d = _RE_SVG_D.search(balise)
+                m = _RE_SVG_TRAIT.match(m_d.group(1)) if m_d else None
+                if not m:
+                    continue
+                x1, y1, x2, y2 = (float(v) for v in m.groups())
+                if x1 == x2 or y1 == y2:
+                    traits.append(((x1, y1), (x2, y2)))
+    except Exception as _err:
+        errlog.ignored(_err, "dxf_postprocess._traits_droits_svg")
+    _TRAITS_SVG_CACHE[chemin] = traits
+    return traits
+
+
+def _symboles_cao_a_completer(lyr, scale):
+    """Pour une couche en mode CAO : [((x, y), chemin_svg, taille_m, (ox, oy),
+    angle, (r, g, b)), ...] pour chaque ouvrage dont le symbole SVG a des
+    traits droits perdus à l'export. Taille, décalage et angle sont ceux que
+    QGIS applique à l'échelle de l'export (taille minimale comprise)."""
+    from qgis.core import (QgsRenderContext, QgsSvgMarkerSymbolLayer,
+                           QgsSymbolLayer, QgsExpressionContext,
+                           QgsExpressionContextUtils, Qgis)
+    out = []
+    renderer = lyr.renderer()
+    if renderer is None:
+        return out
+    renderer = renderer.clone()
+    ctx = QgsRenderContext()
+    ctx.setRendererScale(float(scale))
+    # Contexte d'expression tenu à part : QgsRenderContext.expressionContext()
+    # rend une copie, la nôtre est reposée à chaque ouvrage.
+    ec = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(lyr))
+    ctx.setExpressionContext(ec)
+    renderer.startRender(ctx, lyr.fields())
+    try:
+        for feat in lyr.getFeatures():
+            geom = feat.geometry()
+            if geom is None or geom.isEmpty():
+                continue
+            ec.setFeature(feat)
+            ctx.setExpressionContext(ec)
+            # symbolForFeature rend None avec un rendu à règles hors dessin.
+            syms = renderer.originalSymbolsForFeature(feat, ctx)
+            sym = syms[0] if syms else None
+            if sym is None or not sym.symbolLayerCount():
+                continue
+            sl = sym.symbolLayer(0)
+            if not isinstance(sl, QgsSvgMarkerSymbolLayer):
+                continue
+            if not _traits_droits_svg(sl.path()):
+                continue
+            taille = sl.size()
+            ech = sl.sizeMapUnitScale()
+            if ech.minSizeMMEnabled:
+                taille = max(taille, ech.minSizeMM * float(scale) / 1000.0)
+            off = sl.offset()
+            ox = off.x() if sl.offsetUnit() == Qgis.RenderUnit.MapUnits else 0.0
+            oy = off.y() if sl.offsetUnit() == Qgis.RenderUnit.MapUnits else 0.0
+            angle = sl.angle()
+            props = sl.dataDefinedProperties()
+            if props.isActive(QgsSymbolLayer.Property.PropertyAngle):
+                angle = props.valueAsDouble(
+                    QgsSymbolLayer.Property.PropertyAngle, ec, angle)
+            c = sl.strokeColor()
+            pt = geom.asPoint()
+            out.append(((float(pt.x()), float(pt.y())), sl.path(), taille,
+                        (ox, oy), float(angle), (c.red(), c.green(), c.blue())))
+    finally:
+        renderer.stopRender(ctx)
+    return out
+
+
+def _qgis_ecrit_les_traits_droits(doc, calques):
+    """True si un bloc de symbole écrit par QgsDxfExport sur ces calques
+    contient déjà un trait droit isolé (QGIS corrigé : ne rien ajouter)."""
+    calques = {c.lower() for c in calques}
+    vus = set()
+    for ent in doc.modelspace():
+        if ent.dxftype() != 'INSERT' or ent.dxf.layer.lower() not in calques:
+            continue
+        nom = ent.dxf.name
+        if nom in vus or not nom.startswith('symbolLayer'):
+            continue
+        vus.add(nom)
+        for e in doc.blocks[nom]:
+            if e.dxftype() != 'LWPOLYLINE' or e.closed or len(e) != 2:
+                continue
+            (x1, y1), (x2, y2) = [p[:2] for p in e.get_points('xy')]
+            if x1 == x2 or y1 == y2:
+                return True
+    return False
+
+
+def _ajouter_traits_cao(doc, msp, specs_par_calque):
+    """Écrit, pour chaque ouvrage CAO listé, un INSERT du bloc BET_CAO_* qui
+    porte les traits droits de son symbole. Retourne le nombre d'INSERT."""
+    if not specs_par_calque or _qgis_ecrit_les_traits_droits(
+            doc, specs_par_calque.keys()):
+        return 0
+    blocs, n = {}, 0
+    for calque, specs in specs_par_calque.items():
+        for (x, y), chemin, taille, (ox, oy), angle, (r, g, b) in specs:
+            cle = (chemin, round(taille, 5), round(ox, 5), round(oy, 5))
+            if cle not in blocs:
+                nom = f"{_BET_BLOCK_PREFIX}CAO_{os.path.basename(chemin)[:-4].upper()}_{len(blocs)}"
+                if nom in doc.blocks:
+                    doc.blocks.delete_block(nom, safe=False)
+                blk = doc.blocks.new(nom)
+                k = taille / _BOITE_SVG
+                for (x1, y1), (x2, y2) in _traits_droits_svg(chemin):
+                    # viewBox (y vers le bas) -> mètres (y vers le haut) ;
+                    # le décalage tourne avec le symbole : il est dans le bloc.
+                    blk.add_lwpolyline(
+                        [((x1 - 20) * k + ox, -(y1 - 20) * k - oy),
+                         ((x2 - 20) * k + ox, -(y2 - 20) * k - oy)],
+                        dxfattribs={'color': 0})        # 0 = PARBLOC
+                blocs[cle] = nom
+            msp.add_blockref(blocs[cle], (x, y), dxfattribs={
+                'layer': calque, 'rotation': -angle,
+                'true_color': (r << 16) | (g << 8) | b})
+            n += 1
+    return n
+
+
+def _build_point_symbol_index(scale=None):
     """Retourne {nom_lower: {'layer_name': str, 'role': str, 'reseau': str,
                              'rgb': (r,g,b),
                              'features': [((x,y), attrs_dict), ...]}}
@@ -474,12 +656,21 @@ def _build_point_symbol_index():
             except Exception as _err:
                 errlog.ignored(_err, "dxf_postprocess._build_point_symbol_index:470")
                 continue
+        cao = _couche_symboles_cao(lyr)
+        cao_specs = []
+        if cao and scale is not None:
+            try:
+                cao_specs = _symboles_cao_a_completer(lyr, scale)
+            except Exception as _err:
+                errlog.ignored(_err, "dxf_postprocess._build_point_symbol_index:cao")
         if features:
             index[name.lower()] = {
                 'layer_name': name,
                 'role': role,
                 'reseau': reseau,
                 'rgb': rgb,
+                'cao': cao,
+                'cao_specs': cao_specs,
                 'features': features,
             }
     return index
@@ -489,7 +680,7 @@ def _build_point_symbol_index():
 _BET_BLOCK_PREFIX = 'BET_'
 
 
-def _ensure_symbol_block(doc, role, reseau, rgb):
+def _ensure_symbol_block(doc, role, reseau, rgb, cao=False):
     """Retourne le BlockLayout du symbole BET_*, en (re)créant la définition.
 
     Noms : BET_REGARD_EU / BET_REGARD_EP / BET_TABOURET_EU / BET_TABOURET_EP.
@@ -501,7 +692,8 @@ def _ensure_symbol_block(doc, role, reseau, rgb):
     # AEP : le symbole StaR-Eau exporté par QGIS (vanne, vidange, compteur…)
     # reste le dessin ; le bloc BET ne porte que les attributs. Un disque ou
     # un carré plein le masquerait.
-    dessin = reseau != 'AEP'
+    # Mode CAO : même raison, le symbole CanaTopo exporté par QGIS fait foi.
+    dessin = reseau != 'AEP' and not cao
 
     # Supprime le bloc existant pour le recréer avec ATTDEFs à jour
     if block_name in doc.blocks:
@@ -562,7 +754,7 @@ def _ensure_symbol_block(doc, role, reseau, rgb):
     return blk, block_name
 
 
-def add_point_symbols(dxf_path):
+def add_point_symbols(dxf_path, scale=None):
     """Remplace les entités ponctuelles incorrectes de QgsDxfExport par des
     INSERT référençant des blocs BET_REGARD_EU/EP et BET_TABOURET_EU/EP.
 
@@ -584,7 +776,7 @@ def add_point_symbols(dxf_path):
     if not os.path.exists(dxf_path):
         raise RuntimeError(f"DXF introuvable : {dxf_path}")
 
-    sym_index = _build_point_symbol_index()
+    sym_index = _build_point_symbol_index(scale)
     if not sym_index:
         _log("Aucune couche regard_*/tabouret_* visible → aucun symbole ponctuel.",
              Qgis.MessageLevel.Warning)
@@ -626,7 +818,8 @@ def add_point_symbols(dxf_path):
     for key, entry in sym_index.items():
         layer_name = entry['layer_name']
         _, block_name = _ensure_symbol_block(
-            doc, entry['role'], entry['reseau'], entry['rgb'])
+            doc, entry['role'], entry['reseau'], entry['rgb'],
+            cao=entry.get('cao', False))
 
         # Prépare le mapping TAG→valeur pour add_auto_attribs()
         attdef_map = _ATTDEF_FIELDS.get(entry['role'], [])
@@ -661,6 +854,16 @@ def add_point_symbols(dxf_path):
             except Exception as exc:
                 _log(f"INSERT {block_name} ({x:.1f},{y:.1f}) : {exc}",
                      Qgis.MessageLevel.Warning)
+
+    try:
+        # Mode CAO : traits droits des symboles SVG que QgsDxfExport perd.
+        n_traits = _ajouter_traits_cao(
+            doc, msp, {e['layer_name']: e['cao_specs']
+                       for e in sym_index.values() if e.get('cao_specs')})
+        if n_traits:
+            _log(f"add_point_symbols : {n_traits} symbole(s) CAO complété(s).")
+    except Exception as exc:
+        _log(f"Traits des symboles CAO : {exc}", Qgis.MessageLevel.Warning)
 
     doc.saveas(dxf_path)
     _log(f"add_point_symbols : {n_written} INSERT écrits "

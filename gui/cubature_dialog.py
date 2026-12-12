@@ -182,6 +182,24 @@ class CubatureDialog(QDialog):
         return sum(vals) / len(vals) if vals else None
 
     @staticmethod
+    def _avg_l3d(results, key):
+        """Moyenne de `key` pondérée par la longueur 3D (même règle que le
+        rapport PDF, tools/rapport_donnees) : lignes sans valeur finie
+        ignorées ; si aucune longueur exploitable, moyenne simple."""
+        paires = []
+        for r in results:
+            v, w = r.get(key), r.get('l3d')
+            if v is None or _non_fini(v):
+                continue
+            paires.append((v, w if (w is not None and not _non_fini(w) and w > 0) else 0.0))
+        if not paires:
+            return None
+        poids = sum(w for _v, w in paires)
+        if poids <= 0:
+            return sum(v for v, _w in paires) / len(paires)
+        return sum(v * w for v, w in paires) / poids
+
+    @staticmethod
     def _mini(values):
         """Plus petite valeur non None et finie (profondeur mini d'un groupe)."""
         vals = [v for v in values if v is not None and not _non_fini(v)]
@@ -776,7 +794,72 @@ class CubatureDialog(QDialog):
                     largeurs[i] += part
         return largeurs
 
+    def _nom_projet_pdf(self):
+        """Nom du projet affiché dans le PDF : projet CanaPlan (.bet), sinon
+        projet QGIS, sinon libellé par défaut (même règle que l'ancien rendu)."""
+        projet = QgsProject.instance()
+        projet_nom = i18n.tr('rap_projet_defaut')
+        try:
+            from ..tools.projet_bet import current_bet_name
+            nom_bet = current_bet_name()
+        except Exception:
+            nom_bet = ""
+        if nom_bet:
+            projet_nom = nom_bet
+        elif projet:
+            base = projet.baseName() or projet.fileName()
+            if base:
+                projet_nom = base
+        return projet_nom
+
+    def _export_pdf_v2(self, path):
+        """Nouveau rapport « Cubature — Remblai de tranchées » (maquette C2,
+        tools/rapport_cubature_pdf.py). Retourne True si le PDF est écrit ;
+        False si le réglage CanaPlan/rapport_cubature_v2 est désactivé ou si
+        le nouveau rendu échoue (l'ancien rendu prend alors le relais)."""
+        from qgis.core import QgsSettings, QgsMessageLog, Qgis
+        try:
+            actif = QgsSettings().value('CanaPlan/rapport_cubature_v2', True, type=bool)
+        except Exception as e:
+            errlog.ignored(e, "cubature_dialog._export_pdf_v2:reglage")
+            actif = True
+        if not actif:
+            return False
+        try:
+            from datetime import date
+            # Imports tardifs : un module absent ou cassé ne doit jamais
+            # empêcher l'ancien rendu.
+            from ..tools.rapport_donnees import construire_donnees
+            from ..tools.rapport_cubature_pdf import generer_rapport_cubature
+            donnees = construire_donnees(self.results, self.config,
+                                         projet=self._nom_projet_pdf(),
+                                         date=date.today())
+            logo = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "icon", "logo-full.png")
+            generer_rapport_cubature(donnees, path,
+                                     logo=logo if os.path.exists(logo) else None)
+        except Exception as e:
+            import traceback
+            fr = i18n.langue() == 'fr'
+            msg = ("Rapport de cubature : nouveau rendu PDF indisponible, ancien rendu utilisé"
+                   if fr else
+                   "Earthworks report: new PDF layout unavailable, previous layout used")
+            try:
+                QgsMessageLog.logMessage(
+                    f"{msg} — {type(e).__name__}: {e}\n{traceback.format_exc(limit=6)}",
+                    "CanaPlan", Qgis.MessageLevel.Warning)
+            except Exception as e2:
+                errlog.ignored(e2, "cubature_dialog._export_pdf_v2:journal")
+            return False
+        self._open_folder(path)
+        return True
+
     def _export_pdf_reportlab(self, path):
+        # Nouveau rendu (réglage CanaPlan/rapport_cubature_v2, actif par
+        # défaut) ; en cas d'échec, l'ancien rendu ci-dessous, inchangé.
+        if self._export_pdf_v2(path):
+            return
         from reportlab.lib.pagesizes import A4, landscape
         from reportlab.lib import colors
         from reportlab.lib.units import cm, mm
@@ -1218,10 +1301,10 @@ class CubatureDialog(QDialog):
                 cnt, vol, bd, surf = r_detail.get(sous_type, (0, 0.0, None, 0.0))
                 sous_results = [r for r in self.results
                                 if r.get('reseau') == r_name and r.get('type') == sous_type]
-                profmoy_avg = self._avg([r.get('prof_moy') for r in sous_results])
+                profmoy_avg = self._avg_l3d(sous_results, 'prof_moy')
                 profmin = self._mini([r.get('prof_min') for r in sous_results])
                 profmax = self._maxi([r.get('prof_max') for r in sous_results])
-                largeur_avg = self._avg([r.get('largeur') for r in sous_results])
+                largeur_avg = self._avg_l3d(sous_results, 'largeur')
                 row_data = [Paragraph(f"&nbsp;&nbsp;&nbsp;{sous_label}", cell_left),
                             Paragraph(str(cnt), cell_style),
                             Paragraph(_n(profmin), cell_style),
@@ -1239,10 +1322,10 @@ class CubatureDialog(QDialog):
 
             # Sous-total réseau
             reseau_results_r = [r for r in self.results if r.get('reseau') == r_name]
-            reseau_profmoy_avg = self._avg([r.get('prof_moy') for r in reseau_results_r])
+            reseau_profmoy_avg = self._avg_l3d(reseau_results_r, 'prof_moy')
             reseau_profmin = self._mini([r.get('prof_min') for r in reseau_results_r])
             reseau_profmax = self._maxi([r.get('prof_max') for r in reseau_results_r])
-            reseau_largeur_avg = self._avg([r.get('largeur') for r in reseau_results_r])
+            reseau_largeur_avg = self._avg_l3d(reseau_results_r, 'largeur')
             st_row = [Paragraph("<i>%s</i>" % i18n.tr('rap_sous_total_court', reseau=r_name),
                       cell_left),
                       Paragraph(f"<b>{r_count}</b>", cell_style),
@@ -1260,10 +1343,10 @@ class CubatureDialog(QDialog):
 
         # TOTAL PROJET
         grand_surf = sum(r[5] for r in recap_data)  # reseau_surface
-        grand_profmoy_avg = self._avg([r.get('prof_moy') for r in self.results])
+        grand_profmoy_avg = self._avg_l3d(self.results, 'prof_moy')
         grand_profmin = self._mini([r.get('prof_min') for r in self.results])
         grand_profmax = self._maxi([r.get('prof_max') for r in self.results])
-        grand_largeur_avg = self._avg([r.get('largeur') for r in self.results])
+        grand_largeur_avg = self._avg_l3d(self.results, 'largeur')
         total_row_data = [Paragraph("<b>%s</b>" % i18n.tr('rap_total_projet'), cell_left),
                           Paragraph(f"<b>{grand_count}</b>", cell_style),
                           Paragraph("<b>%s</b>" % _n(grand_profmin), cell_style),
@@ -1491,12 +1574,8 @@ class CubatureDialog(QDialog):
 
             from datetime import date
             ws_recap.merge_cells('A2:D2')
-            projet = QgsProject.instance()
-            projet_nom = i18n.tr('rap_projet_defaut')
-            if projet:
-                base = projet.baseName() or projet.fileName()
-                if base:
-                    projet_nom = base
+            # Même nom que le PDF : projet CanaPlan (.bet), sinon projet QGIS.
+            projet_nom = self._nom_projet_pdf()
             c = ws_recap.cell(row=2, column=1,
                 value=i18n.tr('rap_projet_date', projet=projet_nom,
                               date=date.today().strftime('%d/%m/%Y')))
@@ -1574,10 +1653,10 @@ class CubatureDialog(QDialog):
                     cnt = len(sous_results)
                     vol = _somme_finie(r.get('volume') for r in sous_results)
                     surf = _somme_finie(r.get('surface') for r in sous_results)
-                    profmoy_avg = self._avg([r.get('prof_moy') for r in sous_results])
+                    profmoy_avg = self._avg_l3d(sous_results, 'prof_moy')
                     profmin = self._mini([r.get('prof_min') for r in sous_results])
                     profmax = self._maxi([r.get('prof_max') for r in sous_results])
-                    largeur_avg = self._avg([r.get('largeur') for r in sous_results])
+                    largeur_avg = self._avg_l3d(sous_results, 'largeur')
 
                     c = ws_recap.cell(row=row, column=1, value=f"   {sous_label}")
                     c.font = normal_font; c.border = thin_border
@@ -1616,10 +1695,10 @@ class CubatureDialog(QDialog):
                     ws_recap.cell(row=row, column=cc).border = Border(
                         top=Side(style='thin'), bottom=Side(style='thin'),
                         left=Side(style='thin'), right=Side(style='thin'))
-                reseau_profmoy_avg = self._avg([r.get('prof_moy') for r in reseau_results])
+                reseau_profmoy_avg = self._avg_l3d(reseau_results, 'prof_moy')
                 reseau_profmin = self._mini([r.get('prof_min') for r in reseau_results])
                 reseau_profmax = self._maxi([r.get('prof_max') for r in reseau_results])
-                reseau_largeur_avg = self._avg([r.get('largeur') for r in reseau_results])
+                reseau_largeur_avg = self._avg_l3d(reseau_results, 'largeur')
                 c = ws_recap.cell(row=row, column=1, value=i18n.tr('rap_sous_total_court', reseau=r_name))
                 c.font = Font(bold=True, size=10, italic=True); c.fill = subtotal_fill
                 c = ws_recap.cell(row=row, column=2, value=reseau_count)
@@ -1654,10 +1733,10 @@ class CubatureDialog(QDialog):
                 ws_recap.cell(row=row, column=cc).border = Border(
                     top=Side(style='medium'), bottom=Side(style='thin'),
                     left=Side(style='thin'), right=Side(style='thin'))
-            grand_profmoy_avg = self._avg([r.get('prof_moy') for r in self.results])
+            grand_profmoy_avg = self._avg_l3d(self.results, 'prof_moy')
             grand_profmin = self._mini([r.get('prof_min') for r in self.results])
             grand_profmax = self._maxi([r.get('prof_max') for r in self.results])
-            grand_largeur_avg = self._avg([r.get('largeur') for r in self.results])
+            grand_largeur_avg = self._avg_l3d(self.results, 'largeur')
             c = ws_recap.cell(row=row, column=1, value=i18n.tr('rap_total_projet'))
             c.font = Font(bold=True, size=11); c.fill = total_fill
             c = ws_recap.cell(row=row, column=2, value=grand_count)
@@ -1827,9 +1906,20 @@ class CubatureDialog(QDialog):
                 ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \
                     f"=SUBTOTAL(109,{col_letter}{premiere_data}:{col_letter}{last_data_row})"
 
+            # Moyennes pondérées par la longueur 3D (colonne I), comme le
+            # rapport PDF, et sur les seules lignes affichées par le filtre :
+            # SUBTOTAL sur chaque cellule (OFFSET) vaut 0 pour une ligne
+            # masquée ou un texte (« absence FE »), qui sort ainsi du calcul.
             for col_idx_1based, col_letter in avg_cols.items():
-                ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \
-                    f"=SUBTOTAL(101,{col_letter}{premiere_data}:{col_letter}{last_data_row})"
+                plage = f"{col_letter}{premiere_data}:{col_letter}{last_data_row}"
+                l3d = f"I{premiere_data}:I{last_data_row}"
+                cellule = (f"OFFSET({col_letter}{premiere_data},"
+                           f"ROW({plage})-ROW({col_letter}{premiere_data}),0)")
+                ws_data.cell(row=subtotal_row, column=col_idx_1based).value = (
+                    f"=IFERROR(SUMPRODUCT(SUBTOTAL(109,{cellule}),{l3d})"
+                    f"/SUMPRODUCT(SUBTOTAL(102,{cellule}),{l3d}),"
+                    f"SUBTOTAL(101,{plage}))")
+                ws_data.cell(row=subtotal_row, column=col_idx_1based).number_format = '0.00'
 
             for col_idx_1based, col_letter in min_cols.items():
                 ws_data.cell(row=subtotal_row, column=col_idx_1based).value = \

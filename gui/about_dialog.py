@@ -17,11 +17,17 @@ class AboutDialog(QDialog):
         self.plugin_dir = plugin_dir
         self.setWindowTitle("%s CanaPlan" % i18n.tr('about'))
         self.setModal(True)
-        self.setMinimumWidth(420)
+        # Largeur 800 : le texte tient sur moins de lignes, donc la fenêtre reste
+        # sous 600 px de haut dans les 5 langues (écran de 720 px, barre des tâches
+        # comprise). Mesuré par les essais (apropos) : hauteur <= 600.
+        self.setMinimumWidth(800)
         icon_path = os.path.join(self.plugin_dir, "icon", "icon.png")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
         self._build_ui()
+        # Hauteur exacte pour la largeur imposée (le sizeHint la surestime).
+        self.resize(self.minimumWidth(),
+                    self.layout().totalHeightForWidth(self.minimumWidth()))
 
     def _url_readme(self):
         """Page du README sur GitHub (branche master), d'après metadata.txt."""
@@ -63,13 +69,13 @@ class AboutDialog(QDialog):
     def _build_ui(self):
         meta = self._read_metadata()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 20)
-        layout.setSpacing(14)
+        layout.setContentsMargins(24, 16, 24, 14)
+        layout.setSpacing(6)
 
         logo_path = os.path.join(self.plugin_dir, "icon", "logo-full.svg")
         if os.path.exists(logo_path):
             logo_label = QLabel()
-            logo_label.setPixmap(QIcon(logo_path).pixmap(360, 94))
+            logo_label.setPixmap(QIcon(logo_path).pixmap(300, 78))
             logo_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             layout.addWidget(logo_label)
 
@@ -89,7 +95,7 @@ class AboutDialog(QDialog):
         stareau_badge = os.path.join(icon_dir, "badge-stareau.png").replace("\\", "/")
         langue_badge = os.path.join(icon_dir, "badge-langue.png").replace("\\", "/")
         badges = QLabel(
-            '<div style="line-height:220%">'
+            '<div style="line-height:170%">'
             f'<a href="https://qgis.org"><img src="{qgis_badge}"></a>&nbsp;&nbsp;'
             f'<a href="{readme_url}#-export-star-eau-cnig--astee-v2024"><img src="{stareau_badge}"></a>&nbsp;&nbsp;'
             f'<a href="{readme_url}"><img src="{langue_badge}"></a>'
@@ -119,7 +125,7 @@ class AboutDialog(QDialog):
         avert.setAlignment(Qt.AlignmentFlag.AlignJustify)
         avert.setStyleSheet(
             "background:#FFF4E5; color:#6B4200; border:1px solid #E0A040;"
-            "border-radius:4px; padding:8px;")
+            "border-radius:4px; padding:6px;")
         layout.addWidget(avert)
 
         layout.addWidget(self._sep())

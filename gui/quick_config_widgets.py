@@ -56,7 +56,7 @@ INITIAL_DEFAULTS = {
     "branchement_eu":   (160, "PVC"),
     "branchement_ep":   (160, "PVC"),
     "conduite_aep":     (110, "Fonte ductile"),
-    "branchement_aep":  (32,  "PEHD"),
+    "branchement_aep":  (25,  "PEHD"),
 }
 
 

@@ -61,7 +61,7 @@ coté, ET LE DIRE dans le compte rendu.
 Les surcharger est un choix explicite, jamais un défaut recopié d'un exemple.
 Défauts livrés : `conduite_eu` DN 200 PVC, `conduite_ep` DN 315 PVC,
 `branchement_eu` / `branchement_ep` DN 160 PVC, `conduite_aep` DN 110 fonte
-ductile, `branchement_aep` DN 20 PEHD. Dans les recettes, `diametre`,
+ductile, `branchement_aep` DN 25 PEHD. Dans les recettes, `diametre`,
 `materiau`, `diametre_branchement` et `materiau_branchement` valent `""` par
 défaut : chaque réseau prend alors SES valeurs de `config()` (avant le
 08/10/2026, 200 / PVC / 160 étaient écrits en dur et s'imposaient à l'EP et à

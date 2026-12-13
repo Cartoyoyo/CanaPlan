@@ -18,6 +18,7 @@ from qgis.PyQt.QtGui import (QTextCursor, QPainter, QPainterPath, QPen, QColor, 
 
 from ...tools import i18n
 from .. import errlog
+from ..qt_exec import exec_dialog
 from . import selection
 
 # OGR fallback imports
@@ -1182,13 +1183,13 @@ class CadToGisDialog(QDialog):
         if not couches:
             box.setText(i18n.tr('dx_fin_vide'))
             box.addButton(i18n.tr('dx_fermer'), QMessageBox.ButtonRole.AcceptRole)
-            box.exec() if hasattr(box, 'exec') else box.exec_()
+            exec_dialog(box)
             return
         box.setText(i18n.tr('dx_fin_texte', n=len(couches)))
         b_zoom = box.addButton(i18n.tr('dx_zoomer'), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(i18n.tr('dx_fermer'), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(b_zoom)
-        box.exec() if hasattr(box, 'exec') else box.exec_()
+        exec_dialog(box)
         if box.clickedButton() is b_zoom:
             emprise = self._emprise_couches(couches)
             if emprise is not None and not emprise.isNull():

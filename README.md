@@ -13,7 +13,7 @@
 **Plugin QGIS de dessin topologique de réseaux d'assainissement et d'eau potable — EU / EP / AEP, du tracé terrain à la livraison StaR-Eau**
 
 [![QGIS](https://img.shields.io/badge/QGIS-3.40%2B%20%7C%204.x-green?logo=qgis&logoColor=white)](https://qgis.org)
-[![Version](https://img.shields.io/badge/version-2.8.0-blue)](#-changelog)
+[![Version](https://img.shields.io/badge/version-2.8.1-blue)](#-changelog)
 [![Qt](https://img.shields.io/badge/Qt-5%20%7C%206-brightgreen?logo=qt&logoColor=white)](https://qgis.org)
 [![StaR-Eau](https://img.shields.io/badge/StaR--Eau-V2024%20CNIG%2FASTEE-orange)](#-export-star-eau-cnig--astee-v2024)
 [![Langues](https://img.shields.io/badge/langues-FR%20%7C%20EN%20%7C%20ES%20%7C%20PT%20%7C%20DE-purple)](#-langues--languages)
@@ -2326,6 +2326,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
+| **2.8.1** | Compatibilité Qt6 : la fenêtre de fin d’import DXF n’utilise plus l’ancien appel `exec_` |
 | **2.8.0** | **Levé CanaTopo fidèle** : en mode CAO, les ouvrages levés reprennent le symbole, la taille au sol et l’orientation de la tablette (CanaTopo 2.0.0) — en mode Projet, dessin simplifié (tampon et chambre en rond, grille et avaloir au dessin CanaPlan, contours levés masqués) |
 | **2.7.0** | **Mode d'affichage Projet / CAO** (regards, tabourets, équipements EP et appareils AEP en ronds ou en symboles CanaTopo, par projet, à l'écran, au PDF et au DXF) — **Rapport PDF de cubature refondu** (synthèse puis une page par réseau) et **coupe type A4 paysage** à l'échelle — **plan de coupe et dessinateur de coupes** refaits au style de la coupe type (page entière, épaisseurs cotées, cartouche, échelle automatique) — couches rangées dans la légende (conduites en dernier) — captures et corrections du README (le DWG n'est plus converti) |
 | **2.6.1** | **Largeur de tranchée selon le fascicule** 70-I (EU/EP) ou 71 (AEP) : profondeur moyenne, blindage par bloc, coupe type et tableau (ⓘ) — **cubature** : profondeurs mini / maxi / moyenne, remblai fiabilisé (diamètre manquant, tranchée trop étroite, Dext de la fonte), réglages enregistrés dans le `.bet` — **croisements** entre réseaux avec écart vertical — **équipements EP** (grilles, avaloirs, caniveaux) — **piquages** EU/EP numérotés et étiquetés — correctifs : masquage des étiquettes, compteurs AEP, conduites fusionnées à la suppression d'un regard, pentes recalculées, export Excel |
@@ -2352,6 +2353,10 @@ CanaPlan/
 
 <details>
 <summary>Détail complet des versions</summary>
+
+### 2.8.1
+
+- **Compatibilité Qt6** : la fenêtre « Import terminé » de l’import DXF n’utilise plus l’ancien appel `exec_` (signalé par le contrôle de plugins.qgis.org).
 
 ### 2.8.0
 

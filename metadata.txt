@@ -37,7 +37,7 @@ about=CanaPlan s'utilise de deux façons, également complètes : à la souris, 
 changelog=
     2.8.0  Ouvrages leves sur CanaTopo : en mode CAO, meme symbole,
          meme taille au sol et meme orientation que sur la tablette (a
-         utiliser avec CanaTopo 1.10.0). En mode Projet, dessin
+         utiliser avec CanaTopo 2.0.0). En mode Projet, dessin
          simplifie : tampon et chambre telecom en rond, grille et
          avaloir avec le dessin CanaPlan, contours leves masques.
          Publication : les anciennes versions non validees sont

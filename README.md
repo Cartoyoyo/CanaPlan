@@ -1309,7 +1309,7 @@ Un même projet peut s'afficher de deux façons. Le choix est fait **par projet*
 
 ### Ouvrages levés sur CanaTopo
 
-Le tableau ci-dessus décrit les ouvrages dessinés dans CanaPlan. Un ouvrage **levé sur la tablette** (CanaTopo 1.10.0) transporte dans le `.bet` son symbole, ses dimensions et son angle :
+Le tableau ci-dessus décrit les ouvrages dessinés dans CanaPlan. Un ouvrage **levé sur la tablette** (CanaTopo 2.0.0) transporte dans le `.bet` son symbole, ses dimensions et son angle :
 
 | | Mode Projet | Mode CAO |
 |---|---|---|
@@ -1975,7 +1975,7 @@ A project can be shown in two ways. The choice is made **per project** and never
   <br><sub>AEP at 1:200, fictitious site: valve, air valve, fire hydrant, pressure reducer, drain, service-connection valves and meters. The CanaTopo symbols reuse the re-framed StaR-Eau drawings, so the difference is subtle.</sub>
 </div>
 
-**Structures surveyed with CanaTopo 1.10.0** carry their symbol, size and angle in the `.bet`. CAD mode draws them with that symbol, at the surveyed ground size and orientation. Design mode simplifies them: covers and telecom chambers as 1 m solid circles, grates and gullies with the CanaPlan drawing, other points as coloured dots, surveyed outlines hidden.
+**Structures surveyed with CanaTopo 2.0.0** carry their symbol, size and angle in the `.bet`. CAD mode draws them with that symbol, at the surveyed ground size and orientation. Design mode simplifies them: covers and telecom chambers as 1 m solid circles, grates and gullies with the CanaPlan drawing, other points as coloured dots, surveyed outlines hidden.
 
 **Where:** *Quick configuration ▸ Interface tab ▸ "Project display mode"*, then **OK**; manholes and boxes of all three networks are redrawn at once.
 
@@ -2326,7 +2326,7 @@ CanaPlan/
 
 | Version | Notes |
 |---------|-------|
-| **2.8.0** | **Levé CanaTopo fidèle** : en mode CAO, les ouvrages levés reprennent le symbole, la taille au sol et l’orientation de la tablette (CanaTopo 1.10.0) — en mode Projet, dessin simplifié (tampon et chambre en rond, grille et avaloir au dessin CanaPlan, contours levés masqués) |
+| **2.8.0** | **Levé CanaTopo fidèle** : en mode CAO, les ouvrages levés reprennent le symbole, la taille au sol et l’orientation de la tablette (CanaTopo 2.0.0) — en mode Projet, dessin simplifié (tampon et chambre en rond, grille et avaloir au dessin CanaPlan, contours levés masqués) |
 | **2.7.0** | **Mode d'affichage Projet / CAO** (regards, tabourets, équipements EP et appareils AEP en ronds ou en symboles CanaTopo, par projet, à l'écran, au PDF et au DXF) — **Rapport PDF de cubature refondu** (synthèse puis une page par réseau) et **coupe type A4 paysage** à l'échelle — **plan de coupe et dessinateur de coupes** refaits au style de la coupe type (page entière, épaisseurs cotées, cartouche, échelle automatique) — couches rangées dans la légende (conduites en dernier) — captures et corrections du README (le DWG n'est plus converti) |
 | **2.6.1** | **Largeur de tranchée selon le fascicule** 70-I (EU/EP) ou 71 (AEP) : profondeur moyenne, blindage par bloc, coupe type et tableau (ⓘ) — **cubature** : profondeurs mini / maxi / moyenne, remblai fiabilisé (diamètre manquant, tranchée trop étroite, Dext de la fonte), réglages enregistrés dans le `.bet` — **croisements** entre réseaux avec écart vertical — **équipements EP** (grilles, avaloirs, caniveaux) — **piquages** EU/EP numérotés et étiquetés — correctifs : masquage des étiquettes, compteurs AEP, conduites fusionnées à la suppression d'un regard, pentes recalculées, export Excel |
 | **2.6** | **Import DXF** repense (tableau calque + type d'objet, apercu, import de la seule selection) — **Courbes de niveau** depuis le MNT IGN, altitude dans le DXF — **export DXF** : etiquettes encadrees et lignes de rappel, hachures corrigees, unites en metres — **Magic Box** : reseaux ecartes de 1 m, EU et EP dans la meme tranchee — **SchemAEP** : nouvelle interface — correctifs : sens des conduites a la renumerotation, cubature et profondeur AEP au piquage, contre-pentes signalees |
@@ -2355,7 +2355,7 @@ CanaPlan/
 
 ### 2.8.0
 
-- **Mode CAO : le levé CanaTopo est reporté à l'échelle.** Un ouvrage levé sur la tablette reprend son **symbole**, sa **largeur et sa longueur au sol** et son **orientation** (regards, tabourets, couches « Terrain · »). En eau potable, le symbole choisi est dessiné à l'emprise de son type. Nécessite **CanaTopo 1.10.0** pour le relevé ; les `.bet` plus anciens gardent leur dessin.
+- **Mode CAO : le levé CanaTopo est reporté à l'échelle.** Un ouvrage levé sur la tablette reprend son **symbole**, sa **largeur et sa longueur au sol** et son **orientation** (regards, tabourets, couches « Terrain · »). En eau potable, le symbole choisi est dessiné à l'emprise de son type. Nécessite **CanaTopo 2.0.0** pour le relevé ; les `.bet` plus anciens gardent leur dessin.
 - **Mode Projet : le relevé est simplifié.** Tampon et chambre télécom en rond plein de 1 m, grille et avaloir au dessin CanaPlan tourné comme le levé, autres points en pastille de leur couleur, contours levés des ouvrages masqués. Rien n'est effacé : le mode CAO les retrouve.
 
 ### 2.7.0

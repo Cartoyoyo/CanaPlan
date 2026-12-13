@@ -2,7 +2,7 @@
 name=CanaPlan – Réseaux EU / EP / AEP
 description=Dessin topologique de réseaux d'assainissement (EU, EP) et d'eau potable (AEP, symboles StaR-Eau) dans QGIS : conduites, branchements, regards, tabourets, nœuds et compteurs. Profils en long, cubatures, coupes de tranchée, schémas de nœuds AEP, plans PDF multi-feuilles, export DXF et GeoPackage StaR-Eau (CNIG/ASTEE), import DT-DICT, terrain naturel sur MNT IGN. En France comme à l'international (fonds OpenStreetMap, UTM). Entièrement pilotable par script Python et recettes JSON. [EN] Topological drawing of sewer (foul, storm) and drinking-water networks in QGIS: pipes, service connections, manholes, inspection chambers, nodes and meters. Longitudinal profiles, trench volumes, cross sections, water-node schematics, multi-sheet PDF plans, DXF and StaR-Eau GeoPackage export (CNIG/ASTEE), French DT-DICT import, ground levels from the IGN DEM. Works in France and abroad (OpenStreetMap basemaps, UTM). Fully scriptable with Python and JSON recipes.
 icon=icon/icon.png
-version=2.7.0
+version=2.8.0
 qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 author=Yoan Laloux
@@ -35,6 +35,13 @@ about=CanaPlan s'utilise de deux façons, également complètes : à la souris, 
     procedures can be declared as JSON recipes and replayed in a single call.
 
 changelog=
+    2.8.0  Ouvrages leves sur CanaTopo : en mode CAO, meme symbole,
+         meme taille au sol et meme orientation que sur la tablette (a
+         utiliser avec CanaTopo 1.10.0). En mode Projet, dessin
+         simplifie : tampon et chambre telecom en rond, grille et
+         avaloir avec le dessin CanaPlan, contours leves masques.
+         Publication : les anciennes versions non validees sont
+         retirees.
     2.7.0  Mode d'affichage Projet / CAO (Configuration rapide >
          Interface) : regards, tabourets, equipements EP et appareils
          AEP en ronds ou en symboles CanaTopo, par projet, a l'ecran,

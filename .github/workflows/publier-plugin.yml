@@ -35,6 +35,8 @@ jobs:
     steps:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # tous les tags, pour le nettoyage des anciennes versions
 
       - name: Installer Python
         uses: actions/setup-python@v5
@@ -153,6 +155,15 @@ jobs:
                        f"{e.errcode} {e.errmsg}. {detail}")
           print(f"Publié : {resultat}")
           PY
+
+      - name: Retirer les anciennes versions non validées
+        # Seulement après un envoi accepté ; un échec n'annule pas la publication.
+        if: startsWith(github.ref, 'refs/tags/')
+        continue-on-error: true
+        env:
+          OSGEO_USERNAME: ${{ secrets.OSGEO_USERNAME }}
+          OSGEO_PASSWORD: ${{ secrets.OSGEO_PASSWORD }}
+        run: python .github/nettoyer_anciennes_versions.py
 
       - name: Créer la release GitHub
         if: startsWith(github.ref, 'refs/tags/')

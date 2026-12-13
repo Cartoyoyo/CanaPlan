@@ -6,7 +6,8 @@ Le mode appartient au PROJET, pas au poste : il est écrit dans le fichier de
 projet QGIS (writeEntry) et recopié dans le .bet (clé « mode_affichage »).
 Un projet qui n'en a pas (tous les .bet d'avant) est en mode « projet ».
 Seuls les points changent de dessin ; conduites et branchements restent tels
-quels. L'export PDF et DXF suit le rendu de la couche : il n'a pas de réglage
+quels. Les couches « Terrain · » de CanaTopo suivent aussi (style_terrain) :
+dessins à l'échelle en CAO, points de couleur en mode Projet. L'export PDF et DXF suit le rendu de la couche : il n'a pas de réglage
 propre.
 """
 from qgis.core import QgsProject
@@ -42,9 +43,9 @@ def definir_mode(mode, project=None):
 
 
 def reappliquer_styles(plugin, project=None):
-    """Repose la symbologie des regards et tabourets de tous les réseaux, selon
-    le mode courant, puis rafraîchit la carte. Retourne le nombre de couches
-    redessinées."""
+    """Repose la symbologie des regards et tabourets de tous les réseaux, et
+    celle des couches « Terrain · », selon le mode courant, puis rafraîchit la
+    carte. Retourne le nombre de couches redessinées."""
     from .layer_keys import get_layer_id
     project = project or QgsProject.instance()
     n = 0
@@ -56,6 +57,12 @@ def reappliquer_styles(plugin, project=None):
                 continue
             plugin._apply_style(layer, role, reseau)
             n += 1
+    from . import errlog, style_terrain
+    for layer in project.mapLayers().values():
+        try:
+            n += style_terrain.appliquer(layer, est_cao(project))
+        except Exception as _err:
+            errlog.ignored(_err, "mode_affichage.reappliquer_styles:terrain")
     try:
         from qgis.utils import iface
         if iface is not None:

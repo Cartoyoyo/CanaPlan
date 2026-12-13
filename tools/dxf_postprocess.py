@@ -20,6 +20,7 @@ Stratégie :
      l'ordre de tracé DXF.
 """
 
+import base64
 import os
 import re
 import traceback
@@ -477,20 +478,29 @@ _RE_SVG_D = re.compile(r'\bd="([^"]*)"')
 _RE_SVG_TRAIT = re.compile(
     rf'^\s*M\s*({_RE_NB})[\s,]+({_RE_NB})\s*L\s*({_RE_NB})[\s,]+({_RE_NB})\s*$')
 _BOITE_SVG = 40.0              # côté du viewBox des SVG CanaTopo
+_RE_SVG_VIEWBOX = re.compile(r'\bviewBox="([^"]*)"')
 _TRAITS_SVG_CACHE = {}
 
 
 def _traits_droits_svg(chemin):
-    """Traits droits horizontaux/verticaux d'un SVG CanaTopo, en coordonnées
-    du viewBox 40 x 40 : [((x1, y1), (x2, y2)), ...]. Lecture par expression
+    """(traits, viewBox) d'un SVG CanaTopo : traits droits horizontaux ou
+    verticaux [((x1, y1), (x2, y2)), ...] en coordonnées du viewBox (x, y,
+    largeur, hauteur). `chemin` : fichier, ou dessin embarqué « base64:... »
+    (ouvrages levés, viewBox aux proportions du levé). Lecture par expression
     régulière (pas d'analyseur XML). Les SVG qui ont des groupes <g> (donc des
     transformations) sont ignorés : aucun de leurs tracés n'est concerné."""
     if chemin in _TRAITS_SVG_CACHE:
         return _TRAITS_SVG_CACHE[chemin]
-    traits = []
+    traits, boite = [], (0.0, 0.0, _BOITE_SVG, _BOITE_SVG)
     try:
-        with open(chemin, encoding='utf-8') as f:
-            texte = f.read()
+        if chemin.startswith('base64:'):
+            texte = base64.b64decode(chemin[7:]).decode('utf-8')
+        else:
+            with open(chemin, encoding='utf-8') as f:
+                texte = f.read()
+        m_vb = _RE_SVG_VIEWBOX.search(texte)
+        if m_vb:
+            boite = tuple(float(v) for v in m_vb.group(1).split())
         if '<g' not in texte:
             for balise in _RE_SVG_PATH.findall(texte):
                 if 'stroke="none"' in balise:
@@ -504,15 +514,16 @@ def _traits_droits_svg(chemin):
                     traits.append(((x1, y1), (x2, y2)))
     except Exception as _err:
         errlog.ignored(_err, "dxf_postprocess._traits_droits_svg")
-    _TRAITS_SVG_CACHE[chemin] = traits
-    return traits
+    _TRAITS_SVG_CACHE[chemin] = (traits, boite)
+    return traits, boite
 
 
 def _symboles_cao_a_completer(lyr, scale):
-    """Pour une couche en mode CAO : [((x, y), chemin_svg, taille_m, (ox, oy),
-    angle, (r, g, b)), ...] pour chaque ouvrage dont le symbole SVG a des
-    traits droits perdus à l'export. Taille, décalage et angle sont ceux que
-    QGIS applique à l'échelle de l'export (taille minimale comprise)."""
+    """Pour une couche en mode CAO : [((x, y), chemin_svg, (largeur, hauteur),
+    (ox, oy), angle, (r, g, b)), ...] pour chaque ouvrage dont le symbole SVG a
+    des traits droits perdus à l'export. Dessin, taille, décalage et angle sont
+    ceux que QGIS applique à l'échelle de l'export (taille minimale comprise,
+    valeurs lues dans les colonnes de l'ouvrage)."""
     from qgis.core import (QgsRenderContext, QgsSvgMarkerSymbolLayer,
                            QgsSymbolLayer, QgsExpressionContext,
                            QgsExpressionContextUtils, Qgis)
@@ -543,27 +554,65 @@ def _symboles_cao_a_completer(lyr, scale):
             sl = sym.symbolLayer(0)
             if not isinstance(sl, QgsSvgMarkerSymbolLayer):
                 continue
-            if not _traits_droits_svg(sl.path()):
+            props = sl.dataDefinedProperties()
+            Prop = QgsSymbolLayer.Property
+
+            def valeur(cle, defaut):
+                if not props.isActive(cle):
+                    return defaut
+                return props.valueAsDouble(cle, ec, defaut)[0]
+
+            chemin = sl.path()
+            if props.isActive(Prop.PropertyName):
+                chemin = props.valueAsString(Prop.PropertyName, ec, chemin)[0]
+            if not _traits_droits_svg(chemin)[0]:
                 continue
             taille = sl.size()
             ech = sl.sizeMapUnitScale()
             if ech.minSizeMMEnabled:
                 taille = max(taille, ech.minSizeMM * float(scale) / 1000.0)
+            taille = valeur(Prop.PropertySize, taille)
+            largeur = valeur(Prop.PropertyWidth, taille)
+            hauteur = valeur(Prop.PropertyHeight, largeur)
             off = sl.offset()
-            ox = off.x() if sl.offsetUnit() == Qgis.RenderUnit.MapUnits else 0.0
-            oy = off.y() if sl.offsetUnit() == Qgis.RenderUnit.MapUnits else 0.0
-            angle = sl.angle()
-            props = sl.dataDefinedProperties()
-            if props.isActive(QgsSymbolLayer.Property.PropertyAngle):
-                angle = props.valueAsDouble(
-                    QgsSymbolLayer.Property.PropertyAngle, ec, angle)
+            ox, oy = off.x(), off.y()
+            if props.isActive(Prop.PropertyOffset):
+                texte = props.valueAsString(Prop.PropertyOffset, ec, '0,0')[0]
+                ox, oy = (float(v) for v in texte.split(','))
+            if sl.offsetUnit() != Qgis.RenderUnit.MapUnits:
+                ox = oy = 0.0
+            angle = valeur(Prop.PropertyAngle, sl.angle())
             c = sl.strokeColor()
             pt = geom.asPoint()
-            out.append(((float(pt.x()), float(pt.y())), sl.path(), taille,
-                        (ox, oy), float(angle), (c.red(), c.green(), c.blue())))
+            out.append(((float(pt.x()), float(pt.y())), chemin,
+                        (largeur, hauteur), (ox, oy), float(angle),
+                        (c.red(), c.green(), c.blue())))
     finally:
         renderer.stopRender(ctx)
     return out
+
+
+def _specs_terrain(scale):
+    """Traits droits à compléter sur les couches « Terrain · » de CanaTopo
+    (grilles avaloir, chambres...) dessinées en mode CAO : {calque: specs}."""
+    specs = {}
+    if scale is None:
+        return specs
+    from . import style_terrain
+    for node in QgsProject.instance().layerTreeRoot().findLayers():
+        lyr = node.layer()
+        if not (node.isVisible() and isinstance(lyr, QgsVectorLayer)
+                and lyr.name().startswith(style_terrain.PREFIXE)
+                and _couche_symboles_cao(lyr)):
+            continue
+        try:
+            liste = _symboles_cao_a_completer(lyr, scale)
+        except Exception as _err:
+            errlog.ignored(_err, "dxf_postprocess._specs_terrain")
+            continue
+        if liste:
+            specs[lyr.name()] = liste
+    return specs
 
 
 def _qgis_ecrit_les_traits_droits(doc, calques):
@@ -595,20 +644,25 @@ def _ajouter_traits_cao(doc, msp, specs_par_calque):
         return 0
     blocs, n = {}, 0
     for calque, specs in specs_par_calque.items():
-        for (x, y), chemin, taille, (ox, oy), angle, (r, g, b) in specs:
-            cle = (chemin, round(taille, 5), round(ox, 5), round(oy, 5))
+        for (x, y), chemin, (largeur, hauteur), (ox, oy), angle, (r, g, b) in specs:
+            cle = (chemin, round(largeur, 5), round(hauteur, 5),
+                   round(ox, 5), round(oy, 5))
             if cle not in blocs:
-                nom = f"{_BET_BLOCK_PREFIX}CAO_{os.path.basename(chemin)[:-4].upper()}_{len(blocs)}"
+                motif = ('LEVE' if chemin.startswith('base64:')
+                         else os.path.basename(chemin)[:-4].upper())
+                nom = f"{_BET_BLOCK_PREFIX}CAO_{motif}_{len(blocs)}"
                 if nom in doc.blocks:
                     doc.blocks.delete_block(nom, safe=False)
                 blk = doc.blocks.new(nom)
-                k = taille / _BOITE_SVG
-                for (x1, y1), (x2, y2) in _traits_droits_svg(chemin):
+                traits, (vx, vy, vw, vh) = _traits_droits_svg(chemin)
+                kx, ky = largeur / vw, hauteur / vh
+                cx, cy = vx + vw / 2, vy + vh / 2
+                for (x1, y1), (x2, y2) in traits:
                     # viewBox (y vers le bas) -> mètres (y vers le haut) ;
                     # le décalage tourne avec le symbole : il est dans le bloc.
                     blk.add_lwpolyline(
-                        [((x1 - 20) * k + ox, -(y1 - 20) * k - oy),
-                         ((x2 - 20) * k + ox, -(y2 - 20) * k - oy)],
+                        [((x1 - cx) * kx + ox, -(y1 - cy) * ky - oy),
+                         ((x2 - cx) * kx + ox, -(y2 - cy) * ky - oy)],
                         dxfattribs={'color': 0})        # 0 = PARBLOC
                 blocs[cle] = nom
             msp.add_blockref(blocs[cle], (x, y), dxfattribs={
@@ -777,7 +831,12 @@ def add_point_symbols(dxf_path, scale=None):
         raise RuntimeError(f"DXF introuvable : {dxf_path}")
 
     sym_index = _build_point_symbol_index(scale)
+    terrain = _specs_terrain(scale)
     if not sym_index:
+        if terrain:                 # que des couches « Terrain · »
+            doc = ezdxf.readfile(dxf_path)
+            _ajouter_traits_cao(doc, doc.modelspace(), terrain)
+            doc.saveas(dxf_path)
         _log("Aucune couche regard_*/tabouret_* visible → aucun symbole ponctuel.",
              Qgis.MessageLevel.Warning)
         return 0
@@ -857,9 +916,10 @@ def add_point_symbols(dxf_path, scale=None):
 
     try:
         # Mode CAO : traits droits des symboles SVG que QgsDxfExport perd.
-        n_traits = _ajouter_traits_cao(
-            doc, msp, {e['layer_name']: e['cao_specs']
-                       for e in sym_index.values() if e.get('cao_specs')})
+        specs = {e['layer_name']: e['cao_specs']
+                 for e in sym_index.values() if e.get('cao_specs')}
+        specs.update(terrain)
+        n_traits = _ajouter_traits_cao(doc, msp, specs)
         if n_traits:
             _log(f"add_point_symbols : {n_traits} symbole(s) CAO complété(s).")
     except Exception as exc:

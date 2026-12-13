@@ -21,7 +21,7 @@ mis en forme par du code au chargement, pas par un style de projet.
 """
 import os
 
-from . import i18n
+from . import i18n, mode_affichage, style_terrain
 from qgis.core import (QgsRasterLayer, QgsVectorLayer, QgsLayerTreeLayer,
                        QgsVectorFileWriter, QgsCoordinateTransformContext)
 from . import errlog
@@ -174,7 +174,9 @@ def collect(project, metier_ids, work_dir):
             continue                    # maillage, nuage de points : hors champ
 
         qml_local = os.path.join(work_dir, base + ".qml")
-        if _capture_style(layer, qml_local):
+        # Couche « Terrain · » simplifiée (mode Projet) : c'est le style
+        # CanaTopo d'origine qui repart dans le .bet.
+        if _capture_style(style_terrain.couche_a_enregistrer(layer), qml_local):
             entry["qml"] = ARCH_DIR + "/" + base + ".qml"
             files.append((entry["qml"], qml_local))
 
@@ -230,6 +232,12 @@ def restore(project, entries, base_dir):
                 except Exception as exc:
                     errors.append(i18n.tr('fp_style_non_applique',
                                           couche=name, detail=exc))
+
+        if du_projet:
+            try:
+                style_terrain.appliquer(layer, mode_affichage.est_cao(project))
+            except Exception as _err:
+                errlog.ignored(_err, "fonds_plan.restore:mode_affichage")
 
         _apply_opacity(layer, entry.get("opacity", 1.0))
 

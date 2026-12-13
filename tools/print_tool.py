@@ -44,7 +44,7 @@ def _source_masquee(source):
     texte = re.sub(r"(?i)(?<![a-z])%s=([^&\s]*)" % _CLES_SECRETES, r"\1=***", texte)
     texte = re.sub(r"(?i)(?<![a-z])%s%%3D(.*?)(?=%%26|&|\s|$)" % _CLES_SECRETES,
                    r"\1%3D***", texte)
-    # identifiants dans l'URL elle-même : https://user:motdepasse@hote
+    # identifiants dans l'URL elle-même (nom et mot de passe avant le @ de l'hôte)
     texte = re.sub(r"(?i)(://)[^/@\s:]+:[^/@\s]*@", r"\1***:***@", texte)
     return texte
 

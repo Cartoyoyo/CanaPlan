@@ -401,6 +401,13 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
                              couche=f"{role}_{reseau}"))
                 continue
             step(i18n.tr('bet_copie', couche=f"{role}_{reseau}"))
+            # uid présents et remplis AVANT l'écriture du .bet : sinon un uid
+            # posé au rechargement ne vivrait que dans la copie de travail.
+            try:
+                from . import uid_objets
+                uid_objets.garantir(layer)
+            except Exception as _err:
+                errlog.ignored(_err, "projet_bet._do_save:uid")
             to_save.append((reseau, role, layer_id, _copy_to_memory(layer)))
 
     # Schémas SchemAEP : instantané tant que les fid des nœuds sont valides

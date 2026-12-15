@@ -883,6 +883,9 @@ class ReseauAssainissementPlugin(QObject):
             # Équipements EP (grille, avaloir…) : champ `type` du regard seul.
             for nom, type_nom, alias in R.CHAMPS_EP.get(role, []):
                 champs.append((nom, getattr(QMetaType.Type, type_nom), alias))
+        # Identifiant stable (tools/uid_objets.py), rempli et caché par _apply_style
+        from .tools import uid_objets
+        champs.append((uid_objets.CHAMP, QMetaType.Type.QString, uid_objets.ALIAS))
         return champs
 
     def _ensure_fields(self, layer, role, reseau=None):
@@ -937,6 +940,15 @@ class ReseauAssainissementPlugin(QObject):
     def _apply_style(self, layer, role, reseau):
         """Applique la symbologie selon le role et le reseau."""
         color = self.COLORS[reseau]
+
+        # Identifiant stable des objets : toutes les voies de création et de
+        # chargement passent par ici, avant les retours anticipés ci-dessous.
+        try:
+            from .tools import uid_objets
+            uid_objets.garantir(layer)
+        except Exception as _err:
+            errlog.ignored(_err, "main._apply_style:uid",
+                           level=Qgis.MessageLevel.Warning)
 
         if role in ('regard', 'tabouret'):
             # Mode CAO du projet : symboles CanaTopo sur les points (les

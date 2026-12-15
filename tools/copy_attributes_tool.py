@@ -15,7 +15,7 @@ from .spatial_utils import nearest_point_feature, nearest_line_feature
 _SKIP = frozenset({
     'nom', 'longueur', 'lbl_x', 'lbl_y', 'lbl_visible',
     'id_conduite', 'pk_debut', 'sens',
-    'fid', 'id', 'ogc_fid', 'gid',
+    'fid', 'id', 'ogc_fid', 'gid', 'uid',
 })
 
 

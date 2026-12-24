@@ -15,11 +15,11 @@ import base64
 import json
 import os
 import re
-import xml.etree.ElementTree as ET
 
 from qgis.core import (QgsFeature, QgsField, QgsGeometry, QgsPointXY,
                        QgsVectorLayer)
 from qgis.PyQt.QtCore import QMetaType
+from qgis.PyQt.QtXml import QDomDocument
 
 from . import errlog
 from .style_terrain import EQUIPEMENT_EP, PREFIXE
@@ -63,22 +63,37 @@ def _ecrire(chemin, contenu):
     os.replace(chemin + '.tmp', chemin)
 
 
+def _enfants(element, *chemin):
+    """Éléments au bout du chemin de balises, sous `element`."""
+    trouves = [element]
+    for balise in chemin:
+        suivants = []
+        for parent in trouves:
+            enfant = parent.firstChildElement(balise)
+            while not enfant.isNull():
+                suivants.append(enfant)
+                enfant = enfant.nextSiblingElement(balise)
+        trouves = suivants
+    return trouves
+
+
 def _dessins(qml):
     """{valeur de catégorie: SVG} des dessins embarqués dans un style."""
-    racine = ET.parse(qml).getroot()  # nosec B314 - style du projet ouvert
-    rendu = racine.find('renderer-v2')
-    if rendu is None:
-        return {}
+    doc = QDomDocument()
+    with open(qml, encoding='utf-8') as f:
+        doc.setContent(f.read())        # illisible : document vide, sans dessin
+    rendu = doc.documentElement().firstChildElement('renderer-v2')
     images = {}
-    for symbole in rendu.findall('symbols/symbol'):
-        for option in symbole.findall("layer/Option/Option[@name='name']"):
-            valeur = option.get('value') or ''
-            if valeur.startswith('base64:'):
-                images[symbole.get('name')] = base64.b64decode(
+    for symbole in _enfants(rendu, 'symbols', 'symbol'):
+        for option in _enfants(symbole, 'layer', 'Option', 'Option'):
+            valeur = option.attribute('value')
+            if (option.attribute('name') == 'name'
+                    and valeur.startswith('base64:')):
+                images[symbole.attribute('name')] = base64.b64decode(
                     valeur[7:]).decode('utf-8', 'replace')
-    return {c.get('value'): images[c.get('symbol')]
-            for c in rendu.findall('categories/category')
-            if c.get('symbol') in images}
+    return {c.attribute('value'): images[c.attribute('symbol')]
+            for c in _enfants(rendu, 'categories', 'category')
+            if c.attribute('symbol') in images}
 
 
 def _aux_couleurs_du_reseau(svg):
@@ -252,7 +267,7 @@ def convertir(dossier, bet_data):
     if qml:
         try:
             dessins = _dessins(qml)
-        except (ET.ParseError, ValueError) as _err:
+        except (OSError, ValueError) as _err:
             errlog.ignored(_err, 'avaloirs_terrain._dessins')
     fids = _ajouter(gpkg, table, [_attributs(f, dessins) for f in avaloirs])
     if fids is None:

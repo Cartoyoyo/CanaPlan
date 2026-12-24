@@ -288,14 +288,14 @@ class DeleteTool(QgsMapTool):
                 i18n.tr('ot_supprimer_etiquette_q', nom=nom),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
-        from ..gui.etiquettes import LBL_X, LBL_Y, LBL_VISIBLE, LBL_ROT
+        from ..gui.etiquettes import LBL_X, LBL_Y, LBL_VISIBLE, LBL_ROT, LBL_AXE
         fields = layer.fields()
         if not layer.isEditable():
             layer.startEditing()
         fid = feat.id()
         # Masque l'étiquette et efface position + orientation stockées
         for name, val in ((LBL_VISIBLE, 0), (LBL_X, None),
-                          (LBL_Y, None), (LBL_ROT, None)):
+                          (LBL_Y, None), (LBL_ROT, None), (LBL_AXE, None)):
             idx = fields.indexFromName(name)
             if idx >= 0:
                 layer.changeAttributeValue(fid, idx, val)

@@ -14,7 +14,7 @@ focusOutEvent et referme la liste avant que l'utilisateur ait pu la voir.
 
 from qgis.PyQt.QtCore import Qt, pyqtSignal
 from qgis.PyQt.QtWidgets import (
-    QWidget, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
+    QLabel, QWidget, QVBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
 )
 
 from ..tools import i18n
@@ -44,6 +44,11 @@ class BanSearchWidget(QWidget):
         self._list.hide()
         layout.addWidget(self._list)
 
+        self._etat = QLabel()       # recherche en cours, rien trouvé, panne
+        self._etat.setWordWrap(True)
+        self._etat.hide()
+        layout.addWidget(self._etat)
+
         self._territoire = None
         self._provider = None
         self.set_territoire(territoire or terr.FRANCE)
@@ -59,30 +64,45 @@ class BanSearchWidget(QWidget):
         if self._provider is not None:
             self._provider.cancel()
             self._provider.results_ready.disconnect(self._show_results)
+            self._provider.failed.disconnect(self._montrer_panne)
             self._provider.deleteLater()
         self._territoire = territoire
         self._provider = (BanSearchProvider(self) if territoire == terr.FRANCE
                           else PhotonSearchProvider(self))
         self._provider.results_ready.connect(self._show_results)
+        self._provider.failed.connect(self._montrer_panne)
         self._edit.setPlaceholderText(i18n.tr(
             'ban_rechercher' if territoire == terr.FRANCE else 'osm_rechercher'))
         self._edit.clear()
         self._list.clear()
         self._list.hide()
+        self._dire('')
+
+    def _dire(self, texte):
+        self._etat.setText(texte)
+        self._etat.setVisible(bool(texte))
+
+    def _montrer_panne(self):
+        self._list.hide()
+        self._dire(i18n.tr('ban_panne'))
 
     def _on_text_edited(self, text):
         text = text.strip()
         if len(text) < 3:
             self._provider.cancel()
             self._list.hide()
+            self._dire('')
             return
+        self._dire(i18n.tr('ban_en_cours'))
         self._provider.search(text)
 
     def _show_results(self, results):
         self._list.clear()
         if not results:
             self._list.hide()
+            self._dire(i18n.tr('ban_rien'))
             return
+        self._dire('')
 
         for res in results:
             label = res['label']

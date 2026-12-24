@@ -5,11 +5,12 @@ de dépendance à ce plugin — CanaPlan doit fonctionner sans lui)."""
 
 import json
 import urllib.parse
-from qgis.PyQt.QtCore import QObject, QUrl, QTimer, pyqtSignal
-from qgis.PyQt.QtNetwork import QNetworkRequest, QNetworkReply
-from qgis.core import QgsMessageLog, QgsNetworkAccessManager, Qgis
+from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
+from qgis.core import QgsMessageLog, Qgis
 
-BAN_URL = 'https://api-adresse.data.gouv.fr/search/?q={query}&limit=5'
+from .requete_directe import RequeteDirecte
+
+BAN_URL = 'https://data.geopf.fr/geocodage/search/?q={query}&limit=5'
 DEBOUNCE_MS = 600
 TAG = 'CanaPlan'
 
@@ -19,11 +20,13 @@ class BanSearchProvider(QObject):
     pour chaque résultat : label, city, postcode, type, score, lon, lat."""
 
     results_ready = pyqtSignal(list)
+    failed = pyqtSignal()       # service injoignable ou réponse illisible
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._nam = QgsNetworkAccessManager.instance()
-        self._reply = None
+        self._requete = RequeteDirecte(self)
+        self._requete.recu.connect(self._on_recu)
+        self._requete.echec.connect(self._on_echec)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._do_request)
@@ -38,36 +41,20 @@ class BanSearchProvider(QObject):
 
     def cancel(self):
         self._timer.stop()
-        if self._reply and self._reply.isRunning():
-            self._reply.abort()
+        self._requete.annuler()
 
     def _do_request(self):
-        if self._reply and self._reply.isRunning():
-            self._reply.abort()
+        self._requete.lancer(BAN_URL.format(
+            query=urllib.parse.quote(self._pending_query, safe='')))
 
-        url = QUrl(BAN_URL.format(query=urllib.parse.quote(self._pending_query, safe='')))
-        request = QNetworkRequest(url)
-        self._reply = self._nam.get(request)
-        self._reply.finished.connect(self._on_finished)
+    def _on_echec(self, erreur):
+        QgsMessageLog.logMessage(f"BAN error: {erreur}", TAG,
+                                 Qgis.MessageLevel.Warning)
+        self.failed.emit()
 
-    def _on_finished(self):
-        reply = self._reply
-        if reply is None:
-            return
-
-        if reply.error() != QNetworkReply.NetworkError.NoError:
-            QgsMessageLog.logMessage(
-                f"BAN error: {reply.error()} - {reply.errorString()}",
-                TAG, Qgis.MessageLevel.Warning)
-            reply.deleteLater()
-            self._reply = None
-            self.results_ready.emit([])
-            return
-
+    def _on_recu(self, contenu):
         try:
-            raw = reply.readAll()
-            text = raw.data().decode('utf-8')
-            data = json.loads(text)
+            data = json.loads(contenu.decode('utf-8'))
 
             results = []
             for feat in data.get('features', []):
@@ -83,12 +70,8 @@ class BanSearchProvider(QObject):
                     'lat': coords[1],
                 })
 
-            self.results_ready.emit(results)
-
         except Exception as e:
             QgsMessageLog.logMessage(f"BAN parse error: {e}", TAG, Qgis.MessageLevel.Warning)
-            self.results_ready.emit([])
-
-        finally:
-            reply.deleteLater()
-            self._reply = None
+            self.failed.emit()
+            return
+        self.results_ready.emit(results)

@@ -514,14 +514,24 @@ class MoveTool(QgsMapTool):
         new_x = cur_anchor_x + dx
         new_y = cur_anchor_y + dy
 
-        from ..gui.etiquettes import LBL_VISIBLE, LBL_ROT
+        from ..gui.etiquettes import LBL_VISIBLE, LBL_ROT, LBL_AXE
         idx_v = fields.indexFromName(LBL_VISIBLE)
         idx_r = fields.indexFromName(LBL_ROT)
+        idx_a = fields.indexFromName(LBL_AXE)
+
+        # Étiquette posée dans l'axe d'un branchement : son ancrage est un coin
+        # ou un bord du cadre, pas le centre. Déplacée à la main, elle revient
+        # à l'ancrage par le centre, posé là où l'on a cliqué.
+        axe = (idx_a >= 0 and feat.isValid() and feat[LBL_AXE] == 1)
+        if axe:
+            new_x, new_y = new_point.x(), new_point.y()
 
         if not layer.isEditable():
             layer.startEditing()
         layer.changeAttributeValue(lbl.featureId, idx_x, new_x)
         layer.changeAttributeValue(lbl.featureId, idx_y, new_y)
+        if axe:
+            layer.changeAttributeValue(lbl.featureId, idx_a, None)
         if idx_v >= 0:
             layer.changeAttributeValue(lbl.featureId, idx_v, None)
         # Lignes (conduite, branchement) : fige l'orientation sur l'angle de

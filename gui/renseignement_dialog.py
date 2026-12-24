@@ -37,27 +37,34 @@ FIELD_CONFIG = {
     'longueur':      ('col_longueur',      'num', 2),
     'pente':         ('col_pente',         'num', 3),
     'cote_piquage':  ('col_cote_piquage',  'num', 3),
+    'ct_commentaire': ('col_ct_commentaire', 'str', None),
+    'ct_releve_par':  ('col_ct_releve_par',  'str', None),
 }
 
 # Regroupement des champs par rôle : (clé i18n du cadre, champs du cadre).
 # L'ordre de lecture donne l'ordre de saisie (Tab).
+# « Relevé terrain » : colonnes ajoutées par CanaTopo ; cadre absent sans elles.
 ROLE_SECTIONS = {
     # `type` n'existe que sur les couches AEP : ailleurs la ligne est sautée.
     'regard': [
         ('rens_sec_identification', ['type', 'nom']),
         ('rens_sec_altimetrie',     ['tn', 'profondeur', 'fe_radier']),
+        ('rens_sec_releve',         ['ct_commentaire', 'ct_releve_par']),
     ],
     'tabouret': [
         ('rens_sec_identification', ['type', 'nom']),
         ('rens_sec_altimetrie',     ['tn', 'profondeur', 'fe_entree']),
+        ('rens_sec_releve',         ['ct_commentaire', 'ct_releve_par']),
     ],
     'conduite': [
         ('rens_sec_caracteristiques', ['diametre', 'materiau']),
         ('rens_sec_trace',            ['longueur', 'pente']),
+        ('rens_sec_releve',         ['ct_commentaire', 'ct_releve_par']),
     ],
     'branchement': [
         ('rens_sec_caracteristiques', ['diametre', 'materiau']),
         ('rens_sec_trace',            ['longueur', 'pente', 'cote_piquage']),
+        ('rens_sec_releve',         ['ct_commentaire', 'ct_releve_par']),
     ],
 }
 

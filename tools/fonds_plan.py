@@ -22,7 +22,8 @@ mis en forme par du code au chargement, pas par un style de projet.
 import os
 
 from . import i18n, mode_affichage, style_terrain
-from qgis.core import (QgsRasterLayer, QgsVectorLayer, QgsLayerTreeLayer,
+from qgis.core import (QgsMapLayer, QgsRasterLayer, QgsVectorLayer,
+                       QgsLayerTreeGroup, QgsLayerTreeLayer,
                        QgsVectorFileWriter, QgsCoordinateTransformContext)
 from . import errlog
 
@@ -36,6 +37,19 @@ _STREAM_PROVIDERS = ('wms', 'wmts', 'xyz', 'arcgismapserver')
 # Couches vecteur propres au projet (écrites par CanaTopo)
 _PREFIXES_PROJET = ('Terrain · ', 'Plan DXF · ')
 
+# Groupe « Relevé terrain » : les couches « Terrain · » ensemble, au-dessus des
+# fonds raster. Leur nom ne change pas (CanaTopo les reconnaît à lui) ; seul le
+# libellé dans la légende est raccourci.
+_CLE_GROUPE = 'canaplan/groupe'
+_RELEVE = 'releve_terrain'
+_LIBELLES_RELEVE = {
+    'Points levés': 'rt_points_leves', 'Points topo': 'rt_points_topo',
+    'Textes': 'rt_textes', 'Traits': 'rt_traits', 'PTT': 'rt_telecom',
+    'Ouvrages divers': 'rt_divers', 'Photos': 'rt_photos',
+}
+# Contour levé d'un ouvrage : sert au dessin à l'échelle, pas à la légende.
+_HORS_LEGENDE = ('Contours',)
+
 
 def _rang_premier_raster(root):
     """Rang du premier fond raster de la racine de la légende, ou -1."""
@@ -44,6 +58,46 @@ def _rang_premier_raster(root):
                 and isinstance(node.layer(), QgsRasterLayer)):
             return rang
     return -1
+
+
+def _groupe_releve(root, creer=False):
+    """Groupe « Relevé terrain » de la légende, créé au besoin, ou None."""
+    nom = i18n.tr('rt_groupe')
+    groupes = [n for n in root.children() if isinstance(n, QgsLayerTreeGroup)]
+    for groupe in groupes:
+        if groupe.customProperty(_CLE_GROUPE) == _RELEVE:
+            return groupe
+    groupe = next((g for g in groupes if g.name() == nom), None)
+    if groupe is None and creer:
+        groupe = root.insertGroup(_rang_premier_raster(root), nom)
+    if groupe is not None:
+        groupe.setCustomProperty(_CLE_GROUPE, _RELEVE)
+    return groupe
+
+
+def _ranger_dans_releve(groupe, layer, visible):
+    """Ajoute une couche « Terrain · » au groupe, sous son libellé court."""
+    court = layer.name()[len(style_terrain.PREFIXE):]
+    if court in _HORS_LEGENDE:
+        layer.setFlags(layer.flags() | QgsMapLayer.LayerFlag.Private)
+    node = QgsLayerTreeLayer(layer)
+    if court in _LIBELLES_RELEVE:
+        node.setUseLayerName(False)
+        node.setName(i18n.tr(_LIBELLES_RELEVE[court]))
+    node.setItemVisibilityChecked(visible)
+    node.setExpanded(False)
+    groupe.addChildNode(node)
+
+
+def _noeuds_a_enregistrer(root):
+    """Couches de la racine et, où qu'elles soient rangées, celles du projet
+    (relevé CanaTopo, plan DXF), dans l'ordre de la légende."""
+    for node in root.findLayers():
+        layer = node.layer()
+        if node.parent() is root or (
+                isinstance(layer, QgsVectorLayer)
+                and layer.name().startswith(_PREFIXES_PROJET)):
+            yield node
 
 
 def _safe_name(name):
@@ -115,9 +169,10 @@ def collect(project, metier_ids, work_dir):
     entries, files, errors = [], [], []
     rang = 0
 
-    for node in project.layerTreeRoot().children():
-        if not isinstance(node, QgsLayerTreeLayer):
-            continue                    # groupes EU / EP : couches métier
+    root = project.layerTreeRoot()
+    releve = _groupe_releve(root)
+
+    for node in _noeuds_a_enregistrer(root):
         layer = node.layer()
         if layer is None or layer.id() in metier_ids:
             continue
@@ -127,7 +182,7 @@ def collect(project, metier_ids, work_dir):
         entry = {
             "name":     layer.name(),
             "provider": provider,
-            "visible":  node.isVisible(),
+            "visible":  node.itemVisibilityChecked(),
             "opacity":  _read_opacity(layer),
             "scale_visibility": {
                 "enabled": bool(layer.hasScaleBasedVisibility()),
@@ -135,6 +190,9 @@ def collect(project, metier_ids, work_dir):
                 "maximum": float(layer.maximumScale()),
             },
         }
+
+        if releve is not None and node.parent() is releve:
+            entry["groupe_visible"] = releve.itemVisibilityChecked()
 
         if isinstance(layer, QgsRasterLayer):
             if provider not in _STREAM_PROVIDERS:
@@ -235,6 +293,7 @@ def restore(project, entries, base_dir):
 
         if du_projet:
             try:
+                style_terrain.points_en_croix(layer)
                 style_terrain.appliquer(layer, mode_affichage.est_cao(project))
             except Exception as _err:
                 errlog.ignored(_err, "fonds_plan.restore:mode_affichage")
@@ -251,13 +310,20 @@ def restore(project, entries, base_dir):
         if du_projet:
             # L'ancienne couche n'est retirée qu'une fois la nouvelle valide.
             for ancienne in project.mapLayersByName(name):
-                if root.findLayer(ancienne.id()) in root.children():
+                if root.findLayer(ancienne.id()) is not None:
                     project.removeMapLayer(ancienne.id())
             rang = _rang_premier_raster(root)
 
         project.addMapLayer(layer, False)
+        visible = bool(entry.get("visible", True))
+        if name.startswith(style_terrain.PREFIXE) and du_projet:
+            groupe = _groupe_releve(root, creer=True)
+            _ranger_dans_releve(groupe, layer, visible)
+            if "groupe_visible" in entry:
+                groupe.setItemVisibilityChecked(bool(entry["groupe_visible"]))
+            continue
         node = QgsLayerTreeLayer(layer)
-        node.setItemVisibilityChecked(bool(entry.get("visible", True)))
+        node.setItemVisibilityChecked(visible)
         root.insertChildNode(rang, node)
 
     return errors

@@ -13,10 +13,16 @@ from .spatial_utils import nearest_point_feature, nearest_line_feature
 
 # Champs jamais copiés : identifiant, géométrie-dépendants, étiquettes, relations
 _SKIP = frozenset({
-    'nom', 'longueur', 'lbl_x', 'lbl_y', 'lbl_visible',
+    'nom', 'longueur', 'lbl_x', 'lbl_y', 'lbl_visible', 'lbl_axe',
     'id_conduite', 'pk_debut', 'sens',
-    'fid', 'id', 'ogc_fid', 'gid', 'uid',
+    'fid', 'id', 'ogc_fid', 'gid', 'uid', 'symbole',
 })
+
+
+def _copiable(nom):
+    """Un levé CanaTopo (symbole, colonnes ct_* : dimensions, contour,
+    commentaire, « relevé par ») appartient à son ouvrage : jamais recopié."""
+    return nom not in _SKIP and not nom.startswith('ct_')
 
 
 class CopyAttributesTool(QgsMapTool):
@@ -105,7 +111,7 @@ class CopyAttributesTool(QgsMapTool):
         self._copied_attrs = {
             fields.field(i).name(): feat[fields.field(i).name()]
             for i in range(fields.count())
-            if fields.field(i).name() not in _SKIP
+            if _copiable(fields.field(i).name())
             and i not in pk_indices
         }
         self._copied_role = role

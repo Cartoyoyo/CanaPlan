@@ -17,10 +17,10 @@ import re
 
 from qgis.core import (
     Qgis, QgsCategorizedSymbolRenderer, QgsFeatureRenderer, QgsMarkerSymbol,
-    QgsReadWriteContext, QgsSimpleMarkerSymbolLayer, QgsSvgMarkerSymbolLayer,
-    QgsSymbolLayer, QgsVectorLayer, QgsWkbTypes,
+    QgsPalLayerSettings, QgsReadWriteContext, QgsSimpleMarkerSymbolLayer, QgsSvgMarkerSymbolLayer,
+    QgsSymbolLayer, QgsVectorLayer, QgsVectorLayerSimpleLabeling, QgsWkbTypes,
 )
-from qgis.PyQt.QtGui import QColor
+from qgis.PyQt.QtGui import QColor, QFont
 from qgis.PyQt.QtXml import QDomDocument
 
 from . import errlog, style_ep
@@ -29,9 +29,11 @@ from . import reseaux as R
 PREFIXE = 'Terrain · '
 PROPRIETE = 'canaplan/rendu_canatopo'
 _TAILLE_POINT_MM = '3.2'        # taille des points des styles CanaTopo
+_VIOLET_POINT = '#9b59b6'       # points GPS et points topo, avant la croix
+_NOIR_CROIX = '#141414'
 _EN_ROND = ('tampon', 'telecom')
 # symbole CanaTopo levé -> équipement EP de CanaPlan ; autre ou absent : grille
-_EQUIPEMENT_EP = {
+EQUIPEMENT_EP = {
     'ep_03': 'caniveau_grille', 'ep_04': 'caniveau_grille',
     'ep_05': 'grille_circulaire', 'ep_06': 'avaloir', 'ep_09': 'avaloir',
     'ep_07': 'avaloir_selectif', 'ep_08': 'avaloir_selectif',
@@ -98,7 +100,7 @@ def _rond_regard(couleur):
 
 def _equipement(symbole, couleur, dessin):
     """Dessin CanaPlan de la grille ou de l'avaloir, tourné comme le levé."""
-    nom, taille = R.EP_EQUIPEMENT_TYPES[_EQUIPEMENT_EP.get(symbole, 'grille_avaloir')]
+    nom, taille = R.EP_EQUIPEMENT_TYPES[EQUIPEMENT_EP.get(symbole, 'grille_avaloir')]
     marque = QgsSvgMarkerSymbolLayer(style_ep.chemin_svg(nom), taille)
     marque.setSizeUnit(Qgis.RenderUnit.MapUnits)
     marque.setFillColor(couleur)
@@ -157,6 +159,70 @@ def _sans_contours(renderer):
             copie.updateCategoryRenderState(i, False)
             change = True
     return copie if change else None
+
+
+def _ecriture_fine(layer):
+    """Altitude des points levés : l'écriture grasse d'origine devient fine,
+    plus petite et écartée du symbole. Une écriture changée à la main n'est
+    pas touchée."""
+    etiquettes = layer.labeling()
+    if not isinstance(etiquettes, QgsVectorLayerSimpleLabeling):
+        return False
+    reglages = QgsPalLayerSettings(etiquettes.settings())
+    ecrit = reglages.format()
+    police = ecrit.font()
+    if (police.family() != 'Segoe UI' or abs(ecrit.size() - 0.4) > 0.001
+            or ecrit.namedStyle() != 'Bold'
+            or ecrit.sizeUnit() != Qgis.RenderUnit.MapUnits):
+        return False
+    police.setStyleName('')                 # sinon « Bold » l'emporte
+    police.setWeight(QFont.Weight.Normal)
+    ecrit.setFont(police)
+    ecrit.setNamedStyle('Regular')
+    ecrit.setSize(0.28)
+    ecrit.setColor(QColor(50, 50, 50))
+    halo = ecrit.buffer()
+    halo.setSize(0.2)
+    ecrit.setBuffer(halo)
+    reglages.setFormat(ecrit)
+    reglages.xOffset, reglages.yOffset = 0.58, -0.22
+    reglages.offsetUnits = Qgis.RenderUnit.MapUnits
+    layer.setLabeling(QgsVectorLayerSimpleLabeling(reglages))
+    return True
+
+
+def points_en_croix(layer):
+    """Levés CanaTopo d'avant le 23/12/2026 : le rond violet des points GPS et
+    points topo (catégorie « pt ») devient la petite croix fine des nouveaux,
+    et leur altitude s'écrit plus fin. Un symbole changé à la main n'est pas touché. Rend True si c'est fait."""
+    if not _est_points_terrain(layer):
+        return False
+    fin = _ecriture_fine(layer)
+    ancien = layer.renderer()
+    if not isinstance(ancien, QgsCategorizedSymbolRenderer):
+        return fin
+    rang = ancien.categoryIndexForValue('pt')
+    if rang < 0:
+        return fin
+    categories = ancien.categories()        # à garder : porte les symboles
+    symbole = categories[rang].symbol().clone()
+    marque = symbole.symbolLayer(0)
+    if (symbole.symbolLayerCount() != 1
+            or not isinstance(marque, QgsSimpleMarkerSymbolLayer)
+            or marque.color().name() != _VIOLET_POINT
+            or marque.shape() not in (Qgis.MarkerShape.Circle,
+                                      Qgis.MarkerShape.Cross)
+            or not 2.99 <= marque.size() <= 3.21):
+        return fin
+    marque.setShape(Qgis.MarkerShape.Cross)
+    marque.setColor(QColor(_NOIR_CROIX))
+    marque.setStrokeColor(QColor(_NOIR_CROIX))
+    marque.setStrokeWidth(0.25)
+    marque.setSize(3.0)
+    rendu = ancien.clone()
+    rendu.updateCategorySymbol(rang, symbole.clone())
+    layer.setRenderer(rendu)
+    return True
 
 
 def appliquer(layer, cao):

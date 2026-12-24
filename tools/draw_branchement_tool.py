@@ -13,6 +13,7 @@ from qgis.PyQt.QtWidgets import QMessageBox, QDialog, QFormLayout, QLineEdit, QD
 from qgis.PyQt.QtGui import QColor, QCursor
 
 from . import i18n
+from . import errlog
 from . import reseaux as R
 from . import branchement_libre as BL
 
@@ -487,13 +488,39 @@ class DrawBranchementTool(QgsMapToolEmitPoint):
         """Crée un tabouret au point donné (valeurs à renseigner plus tard)."""
         if not self.tabouret_layer.isEditable():
             self.tabouret_layer.startEditing()
+        # Étiquette dans l'axe culotte → tabouret (EU, EP et compteur AEP). Le
+        # champ et l'alignement sont ajoutés avant de créer l'objet, pour qu'il
+        # porte lbl_axe ; une étiquette mal posée ne doit jamais bloquer le tracé.
+        try:
+            from ..gui import etiquettes as _etiq
+            _etiq.ensure_etiquette_axe(self.tabouret_layer)
+        except Exception as _err:
+            errlog.ignored(_err, "draw_branchement_tool._create_tabouret:axe")
         feat = QgsFeature(self.tabouret_layer.fields())
         feat.setGeometry(QgsGeometry.fromPointXY(point))
         if R.est_aep(self.reseau) and self.tabouret_layer.fields().indexOf('type') >= 0:
             feat.setAttribute('type', R.terminal_aep_defaut())
+        self._poser_etiquette_axe(feat, point)
         self.tabouret_layer.addFeature(feat)
         if not self._differer_ecriture:
             self.tabouret_layer.commitChanges()
+
+    def _poser_etiquette_axe(self, feat, point):
+        """Place l'étiquette du tabouret dans le prolongement de l'axe
+        culotte → tabouret (EU, EP, AEP). N'écrit rien si la position n'a pu être
+        calculée : l'étiquette reste alors en placement automatique."""
+        try:
+            from ..gui import etiquettes as _etiq
+            pos = _etiq.position_etiquette_axe(
+                self.tabouret_layer, self.regard_layer,
+                QgsPointXY(self.snapped_points[0]), QgsPointXY(point))
+            if pos is None:
+                return
+            feat.setAttribute(_etiq.LBL_X, pos.x())
+            feat.setAttribute(_etiq.LBL_Y, pos.y())
+            feat.setAttribute(_etiq.LBL_AXE, 1)
+        except Exception as _err:
+            errlog.ignored(_err, "draw_branchement_tool._poser_etiquette_axe")
 
     def _create_robinet(self, point):
         """Pose le nœud `robinet_branchement` au piquage (AEP).

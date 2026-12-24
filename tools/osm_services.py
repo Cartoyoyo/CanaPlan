@@ -18,13 +18,13 @@ import urllib.parse
 
 from qgis.core import (
     Qgis, QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform,
-    QgsCoordinateTransformContext, QgsMessageLog, QgsNetworkAccessManager,
+    QgsCoordinateTransformContext, QgsMessageLog,
     QgsPointXY, QgsTask,
 )
-from qgis.PyQt.QtCore import QObject, QTimer, QUrl, pyqtSignal
-from qgis.PyQt.QtNetwork import QNetworkReply, QNetworkRequest
+from qgis.PyQt.QtCore import QObject, QTimer, pyqtSignal
 
 from . import i18n
+from .requete_directe import RequeteDirecte
 
 TAG = "CanaPlan"
 USER_AGENT = b"QGIS-CanaPlan (reseaux d'assainissement)"
@@ -151,11 +151,13 @@ class PhotonSearchProvider(QObject):
     émet results_ready(list[dict]) avec label, city, postcode, lon, lat."""
 
     results_ready = pyqtSignal(list)
+    failed = pyqtSignal()       # service injoignable ou réponse illisible
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._nam = QgsNetworkAccessManager.instance()
-        self._reply = None
+        self._requete = RequeteDirecte(self)
+        self._requete.recu.connect(self._on_recu)
+        self._requete.echec.connect(self._on_echec)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._do_request)
@@ -170,39 +172,28 @@ class PhotonSearchProvider(QObject):
 
     def cancel(self):
         self._timer.stop()
-        if self._reply and self._reply.isRunning():
-            self._reply.abort()
+        self._requete.annuler()
 
     def _do_request(self):
-        if self._reply and self._reply.isRunning():
-            self._reply.abort()
-        request = QNetworkRequest(QUrl(_url_photon(self._pending_query)))
-        request.setRawHeader(b"User-Agent", USER_AGENT)
-        self._reply = self._nam.get(request)
-        self._reply.finished.connect(self._on_finished)
+        self._requete.lancer(_url_photon(self._pending_query),
+                             {b"User-Agent": USER_AGENT})
 
-    def _on_finished(self):
-        reply = self._reply
-        if reply is None:
-            return
+    def _on_echec(self, erreur):
+        QgsMessageLog.logMessage("Photon error: %s" % erreur, TAG,
+                                 Qgis.MessageLevel.Warning)
+        self.failed.emit()
+
+    def _on_recu(self, contenu):
         try:
-            if reply.error() != QNetworkReply.NetworkError.NoError:
-                if reply.error() != QNetworkReply.NetworkError.OperationCanceledError:
-                    QgsMessageLog.logMessage(
-                        "Photon error: %s - %s" % (reply.error(), reply.errorString()),
-                        TAG, Qgis.MessageLevel.Warning)
-                self.results_ready.emit([])
-                return
-            data = json.loads(reply.readAll().data().decode("utf-8"))
+            data = json.loads(contenu.decode("utf-8"))
             feats = classer_par_lieu(data.get("features", []), self._pending_query)
-            self.results_ready.emit([resultat_photon(f) for f in feats])
+            resultats = [resultat_photon(f) for f in feats]
         except (ValueError, TypeError, KeyError) as err:
             QgsMessageLog.logMessage("Photon parse error: %s" % err, TAG,
                                      Qgis.MessageLevel.Warning)
-            self.results_ready.emit([])
-        finally:
-            reply.deleteLater()
-            self._reply = None
+            self.failed.emit()
+            return
+        self.results_ready.emit(resultats)
 
 
 def geocoder(recherche, get_json):

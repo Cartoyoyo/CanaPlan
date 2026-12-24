@@ -1,9 +1,13 @@
 # tools/transfert_serveur.py
-"""Serveur du transfert CanaPlan <-> CanaTopo (protocole 1).
+"""Serveur du transfert CanaPlan <-> CanaTopo (protocoles 1 et 2).
 
 Petit serveur HTTP sur le réseau local : la tablette télécharge UN fichier
 ``.bet`` puis le renvoie après le terrain. Tout contenu est chiffré
 (voir ``transfert_crypto``) ; la clé ne circule que par le QR code.
+
+Avec un ``registre`` (protocole 2, voir ``transfert_appairage``), une tablette
+appairée trouve le PC seule (``transfert_annonce``) ; l'utilisateur accepte ou
+refuse chaque fichier reçu avec ``repondre``.
 
 Aucun import QGIS ni Qt. Les fils du serveur ne touchent à rien d'autre que
 le dossier de réception ; ils préviennent l'appelant par
@@ -13,7 +17,16 @@ le dossier de réception ; ils préviennent l'appelant par
     'envoye'  {'client', 'nom', 'taille'}
     'recu'    {'client', 'chemin', 'nom', 'taille'}
     'erreur'  {'client', 'code', 'message'}
+    'appel'   {'client'}        le PC a joint la tablette (transfert_appel)
     'expire'  {}
+
+Sans projet ouvert (``chemin_bet`` à None), rien n'est servi : le serveur
+attend seulement un levé, et le dit à la tablette (« attend » du ping).
+
+Protocole 2, en plus ('envoye' et 'recu' portent alors aussi 'appareil') :
+
+    'demande' {'ident', 'genre': 'appairage'|'fichier', 'appareil', 'nom', 'taille'}
+    'appaire' {'appareil'}
 
 Une interface Qt doit relayer ces appels par un signal (connexion en file
 d'attente, jamais bloquante).
@@ -36,14 +49,23 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:
-    from . import transfert_crypto
+    from . import (transfert_annonce, transfert_appairage, transfert_appel,
+                   transfert_crypto)
 except ImportError:                     # module chargé seul (essais)
+    import transfert_annonce
+    import transfert_appairage
+    import transfert_appel
     import transfert_crypto
 
 TAILLE_MAX = 100 * 1024 * 1024          # corps du POST : 100 Mo
 DELAI_SOCKET = 15.0                     # silence toléré, et durée des en-têtes
 DELAI_TRANSFERT = 600.0                 # durée totale d'un envoi de contenu
 CONNEXIONS_MAX = 16
+# Ports fixes essayés avec le protocole 2 : la « dernière adresse connue » de la
+# tablette reste valable d'une fenêtre à l'autre.
+PORTS_FIXES = (50738, 50739, 50740, 50741, 50742)
+_PETIT_CORPS_MAX = 64 * 1024            # requêtes sans fichier du protocole 2
+_ACTIONS_2 = ("ping", "bet", "offre", "decision", "retour")
 _ENTETE_JSON_MAX = 64 * 1024
 _MORCEAU = 64 * 1024
 _PAS = 0.1                              # réactivité à l'arrêt, en secondes
@@ -57,11 +79,7 @@ class _Arret(Exception):
     """Le serveur s'arrête : abandonner la connexion sans rien répondre."""
 
 
-class _Refus(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code = code
-        self.message = message
+_Refus = transfert_appairage.Refus      # .code (HTTP) et .message
 
 
 # ── Adresses ─────────────────────────────────────────────────────────────────
@@ -162,7 +180,7 @@ def _lire_retour(clair):
             raise TypeError
     except (ValueError, KeyError, TypeError, RecursionError):
         raise _Refus(400, "Description du fichier reçu illisible.") from None
-    return nom, clair[4 + longueur:]
+    return nom, clair[4 + longueur:], entete
 
 
 def _controler_bet(octets):
@@ -305,22 +323,34 @@ class _Requete(BaseHTTPRequestHandler):
             pass
 
     def _route(self):
+        """(action, session) ou None."""
         morceaux = self.path.split("/")
+        appairage = self.server.etat.appairage
+        if appairage is not None and morceaux[:2] == ["", "a"]:
+            if morceaux == ["", "a", "ouvrir"]:
+                return "a_ouvrir", None
+            if len(morceaux) == 4 and morceaux[3] in _ACTIONS_2:
+                return "a_" + morceaux[3], morceaux[2]
+            return None
         if len(morceaux) != 4 or morceaux[0] or morceaux[1] != "t":
             return None
         jeton_ok = hmac.compare_digest(
             morceaux[2].encode("utf-8", "replace"),
             self.server.jeton.encode("ascii"))
-        if not jeton_ok or morceaux[3] not in ("ping", "bet", "retour"):
+        actions = ("ping", "bet", "retour") + (
+            ("appairer",) if appairage is not None else ())
+        if not jeton_ok or morceaux[3] not in actions:
             return None
-        return morceaux[3]
+        return morceaux[3], None
 
     def _traiter(self):
-        action = self._route()
-        if action is None:
+        route = self._route()
+        if route is None:
             self._repondre(404)
             return
-        self._permise = "POST" if action == "retour" else "GET"
+        action, session = route
+        self._permise = ("POST" if action in ("retour", "appairer")
+                         or action.startswith("a_") else "GET")
         if self.command != self._permise:
             self._repondre(405)
             return
@@ -333,7 +363,10 @@ class _Requete(BaseHTTPRequestHandler):
         evenement = None
         try:
             try:
-                if action == "retour":
+                if action.startswith("a_") or action == "appairer":
+                    corps, accepte, evenement = self._protocole2(action, session)
+                    self._repondre(200, corps)
+                elif action == "retour":
                     corps, info = self._recevoir()
                     # Le fichier est enregistré : prévenir même si la réponse
                     # ne part pas, mais seulement APRÈS l'avoir tentée (la
@@ -347,6 +380,8 @@ class _Requete(BaseHTTPRequestHandler):
                         evenement_ok = ("ping", {}, False)
                         usage = "ping"
                     else:
+                        if etat.attend:
+                            raise _Refus(404, "Aucun projet à envoyer.")
                         clair = etat.contenu
                         evenement_ok = ("envoye", {
                             "nom": etat.nom,
@@ -356,8 +391,10 @@ class _Requete(BaseHTTPRequestHandler):
                     accepte = True
                     evenement = evenement_ok
             except _Refus as refus:
-                evenement = ("erreur", {"code": refus.code,
-                                        "message": refus.message}, False)
+                # 403 du protocole 2 : appareil inconnu ou mauvaise clé, muet.
+                if refus.code != 403:
+                    evenement = ("erreur", {"code": refus.code,
+                                            "message": refus.message}, False)
                 self._repondre(refus.code)
             except _Arret:
                 raise
@@ -380,6 +417,110 @@ class _Requete(BaseHTTPRequestHandler):
                 info["client"] = client
                 serveur._signaler(genre, info, self.server.arret, meme_arrete)
 
+    def _protocole2(self, action, identifiant):
+        """Appairage et sessions appairées : (réponse, compte comme activité,
+        évènement)."""
+        etat = self.server.etat
+        appairage = etat.appairage
+        if action == "a_ouvrir":        # pas encore authentifiée : ne relance
+            reponse = appairage.ouvrir_session(self._lire_corps(_PETIT_CORPS_MAX))
+            return _json(reponse), False, None
+        if action == "appairer":        # session du QR code (protocole 1)
+            try:
+                nonce, clair = etat.ouvrir(self._lire_corps(_PETIT_CORPS_MAX),
+                                           "appairer")
+            except transfert_crypto.ErreurCrypto:
+                raise _Refus(400, "Demande d'appairage illisible.") from None
+            if not etat.reserver(nonce):
+                raise _Refus(409, "Requête rejouée.")
+            return (etat.sceller(_json(appairage.appairer(clair)), "appaire"),
+                    True, None)
+
+        action = action[2:]
+        maximum = _PETIT_CORPS_MAX
+        if action == "retour":
+            attendue = appairage.taille_attendue(identifiant)
+            if attendue is None:
+                raise _Refus(403)
+            maximum = min(TAILLE_MAX, attendue + _ENTETE_JSON_MAX + 64)
+        enveloppe = self._lire_corps(maximum)
+        session, numero, clair = appairage.requete(identifiant, action, enveloppe)
+        del enveloppe
+        appareil = appairage.registre.nom(session.appareil)
+        evenement = None
+        if action == "ping":
+            reponse = etat.ping2
+            evenement = ("ping", {"appareil": appareil}, False)
+        elif action == "bet":
+            if etat.attend:
+                raise _Refus(404, "Aucun projet à envoyer.")
+            reponse = etat.contenu
+            evenement = ("envoye", {"nom": etat.nom, "taille": len(reponse),
+                                    "appareil": appareil}, False)
+        elif action == "retour":
+            demande, octets, entete = _lire_retour(clair)
+            ident = entete.get("ident")
+            appairage.consommer(session, ident, demande, octets)
+            garde = False
+            try:
+                info = self._enregistrer_recu(demande, octets)
+                garde = True
+            finally:
+                if not garde:
+                    appairage.liberer(ident)
+            info["appareil"] = appareil
+            reponse = _json({"ok": True, "nom": info["nom"]})
+            evenement = ("recu", info, True)
+        else:
+            try:
+                demande = json.loads(clair.decode("utf-8"))
+                if not isinstance(demande, dict):
+                    raise ValueError
+            except (ValueError, RecursionError):
+                raise _Refus(400, "Requête illisible.") from None
+            if action == "offre":
+                nom = demande.get("nom")
+                reponse = _json(appairage.offre(
+                    session, nom, demande.get("taille"), demande.get("sha256"),
+                    _nom_propre(nom), TAILLE_MAX))
+            else:
+                reponse = _json(appairage.decision(
+                    session, demande.get("ident"), demande.get("annule") is True))
+        return appairage.sceller(session, numero, action, reponse), True, evenement
+
+    def _enregistrer_recu(self, demande, octets):
+        """Contrôle et écrit le .bet reçu ; rend les informations du « recu »."""
+        _controler_bet(octets)
+        if self.server.arret.is_set():
+            raise _Arret()
+        try:
+            chemin = _enregistrer(self.server.etat.dossier, _nom_propre(demande),
+                                  octets)
+        except (OSError, ValueError):
+            raise _Refus(500, "Impossible d'enregistrer le fichier dans "
+                              "le dossier de réception.") from None
+        return {"chemin": chemin, "nom": os.path.basename(chemin),
+                "taille": len(octets)}
+
+    def _lire_corps(self, maximum):
+        """Corps du POST, au plus « maximum » octets."""
+        longueur = self._longueur()
+        if longueur > maximum:
+            raise _Refus(413, "Requête trop grosse.")
+        self.canal.echeance = time.monotonic() + self.server.transfert
+        if (self.headers.get("Expect", "").lower() == "100-continue"
+                and self.request_version >= "HTTP/1.1"):
+            self.canal.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+        corps = bytearray(longueur)
+        vue = memoryview(corps)
+        recu = 0
+        while recu < longueur:
+            n = self.rfile.readinto1(vue[recu:])
+            if not n:
+                raise _Refus(400, "Envoi interrompu avant la fin.")
+            recu += n
+        return corps
+
     def _longueur(self):
         valeurs = self.headers.get_all("Content-Length") or []
         if not valeurs or self.headers.get("Transfer-Encoding"):
@@ -395,46 +536,23 @@ class _Requete(BaseHTTPRequestHandler):
     def _recevoir(self):
         """Valide et enregistre le POST ; renvoie (réponse scellée, info)."""
         etat = self.server.etat
-        longueur = self._longueur()
-        self.canal.echeance = time.monotonic() + self.server.transfert
-        if (self.headers.get("Expect", "").lower() == "100-continue"
-                and self.request_version >= "HTTP/1.1"):
-            self.canal.write(b"HTTP/1.1 100 Continue\r\n\r\n")
-        enveloppe = bytearray(longueur)
-        vue = memoryview(enveloppe)
-        recu = 0
-        while recu < longueur:
-            n = self.rfile.readinto1(vue[recu:])
-            if not n:
-                raise _Refus(400, "Envoi interrompu avant la fin.")
-            recu += n
+        enveloppe = self._lire_corps(TAILLE_MAX)
         try:
             nonce, clair = etat.ouvrir(enveloppe, "retour")
         except transfert_crypto.ErreurCrypto:
             raise _Refus(400, "Envoi illisible (ancien QR code ?).") from None
-        del vue, enveloppe
+        del enveloppe
         if not etat.reserver(nonce):
             raise _Refus(409, "Cet envoi a déjà été reçu.")
         garde = False
         try:
-            demande, octets = _lire_retour(clair)
-            _controler_bet(octets)
-            if self.server.arret.is_set():
-                raise _Arret()
-            try:
-                chemin = _enregistrer(etat.dossier, _nom_propre(demande),
-                                      octets)
-            except (OSError, ValueError):
-                raise _Refus(500, "Impossible d'enregistrer le fichier dans "
-                                  "le dossier de réception.") from None
+            demande, octets, _entete = _lire_retour(clair)
+            info = self._enregistrer_recu(demande, octets)
             garde = True
         finally:
             if not garde:
                 etat.liberer(nonce)
-        nom = os.path.basename(chemin)
-        reponse = json.dumps({"ok": True, "nom": nom},
-                             ensure_ascii=False).encode("utf-8")
-        info = {"chemin": chemin, "nom": nom, "taille": len(octets)}
+        reponse = _json({"ok": True, "nom": info["nom"]})
         return etat.sceller(reponse, "recu"), info
 
 
@@ -443,15 +561,22 @@ class _Requete(BaseHTTPRequestHandler):
 class _Etat:
     """Données d'une session : secrets, fichier servi, activité."""
 
-    def __init__(self, nom, contenu, dossier):
+    def __init__(self, nom, contenu, dossier, appairage=None, attend=False):
         self.nom = nom
+        self.attend = attend            # aucun projet à servir
         self.contenu = contenu
         self.dossier = dossier
+        self.appairage = appairage
         self.cle = secrets.token_bytes(32)
         self.jeton = _b64(secrets.token_bytes(16))
-        self.ping = json.dumps(
-            {"app": "CanaPlan", "v": 1, "nom": nom, "taille": len(contenu),
-             "retour": True}, ensure_ascii=False).encode("utf-8")
+        fiche = {"app": "CanaPlan", "v": 1, "nom": nom, "taille": len(contenu),
+                 "retour": True}
+        if attend:
+            fiche["attend"] = True
+        self.ping2 = _json(fiche)       # sessions appairées
+        if appairage is not None:       # « on peut s'appairer » ; ignoré avant
+            fiche["appair"] = appairage.registre.id_pc
+        self.ping = _json(fiche)
         self._verrou = threading.Lock()
         self._nonces = set()
         self._en_cours = 0
@@ -570,14 +695,15 @@ def _adresses_ecoute(hotes):
     return resultat
 
 
-def _ouvrir_serveurs(hotes, *args):
-    """Un serveur par adresse, tous sur le même port."""
+def _ouvrir_serveurs(hotes, ports, *args):
+    """Un serveur par adresse, tous sur le même port : un des « ports » voulus
+    s'il est libre, sinon un port au hasard."""
     erreur = None
-    for _essai in range(10):    # le port choisi peut être pris ailleurs
+    for voulu in list(ports) + [0] * 10:    # un port choisi peut être pris
         serveurs = []
         try:
             for hote in hotes:
-                port = serveurs[0].server_port if serveurs else 0
+                port = serveurs[0].server_port if serveurs else voulu
                 serveurs.append(_Http(
                     (hote, port), *args,
                     commun=serveurs[0] if serveurs else None))
@@ -593,6 +719,10 @@ def _b64(octets):
     return base64.urlsafe_b64encode(octets).rstrip(b"=").decode("ascii")
 
 
+def _json(valeur):
+    return json.dumps(valeur, ensure_ascii=False).encode("utf-8")
+
+
 class ServeurTransfert:
     """Sert un fichier .bet et reçoit le retour de la tablette.
 
@@ -600,22 +730,56 @@ class ServeurTransfert:
     écouter (par défaut, ce PC seul). ``delai_socket`` et ``delai_transfert``
     sont facultatifs (utiles aux essais) ; ``duree`` est le délai
     d'inactivité avant arrêt.
+
+    Protocole 2, si ``registre`` (``transfert_appairage.Registre``) est donné :
+    ``annonce`` est la liste (adresse, diffusion) des cartes sur lesquelles se
+    signaler ; ``ports`` les ports TCP préférés (``PORTS_FIXES`` par défaut).
     """
 
     def __init__(self, chemin_bet, dossier_reception, sur_evenement=None,
                  duree=600, *, hote="127.0.0.1", delai_socket=DELAI_SOCKET,
-                 delai_transfert=DELAI_TRANSFERT):
-        self._chemin = os.path.abspath(chemin_bet)
+                 delai_transfert=DELAI_TRANSFERT, registre=None, annonce=None,
+                 port_annonce=transfert_annonce.PORT_ANNONCE, ports=None):
+        self._chemin = os.path.abspath(chemin_bet) if chemin_bet else None
         self._dossier = os.path.abspath(dossier_reception)
         self._sur_evenement = sur_evenement
         self._duree = duree
         self._hote = hote
         self._silence = delai_socket
         self._transfert = delai_transfert
+        self._registre = registre
+        self._annonce = annonce
+        self._port_annonce = port_annonce
+        self._ports = (PORTS_FIXES if ports is None and registre is not None
+                       else tuple(ports or ()))
+        self._appairage = None
+        self._appels = None
         self._http = None
         self._fil = None
         self._infos = None
         self._verrou = threading.RLock()
+
+    def repondre(self, ident, accepte, toujours=False):
+        """Décision de l'utilisateur sur une 'demande' ; faux si elle n'attend
+        plus. « toujours » : ne plus demander pour cet appareil (fichiers)."""
+        return bool(self._appairage
+                    and self._appairage.repondre(ident, accepte, toujours))
+
+    def etat_demande(self, ident):
+        return (self._appairage.etat_demande(ident) if self._appairage
+                else "expire")
+
+    def oublier(self, appareil):
+        """Oublie une tablette, y compris ses sessions en cours."""
+        if self._appairage:
+            return self._appairage.oublier(appareil)
+        return bool(self._registre and self._registre.oublier(appareil))
+
+    def appeler(self, adresse, port=transfert_appel.PORT_TABLETTE,
+                insister=False):
+        """Appelle une tablette qui attend (liaison inversée)."""
+        return bool(self._appels
+                    and self._appels.ajouter(adresse, port, insister))
 
     @property
     def actif(self):
@@ -632,8 +796,10 @@ class ServeurTransfert:
             except transfert_crypto.ErreurCrypto as erreur:
                 raise ErreurTransfert(str(erreur)) from None
             try:
-                with open(self._chemin, "rb") as fichier:
-                    contenu = fichier.read()
+                contenu = b""
+                if self._chemin:
+                    with open(self._chemin, "rb") as fichier:
+                        contenu = fichier.read()
             except OSError as erreur:
                 raise ErreurTransfert(
                     "Impossible de lire le projet : %s" % erreur) from None
@@ -643,17 +809,34 @@ class ServeurTransfert:
                 raise ErreurTransfert(
                     "Dossier de réception inutilisable : %s" % erreur
                 ) from None
-            etat = _Etat(os.path.basename(self._chemin), contenu,
-                         self._dossier)
+            appairage, arret_demande = None, []
+            if self._registre is not None:
+                appairage = transfert_appairage.Appairage(
+                    self._registre,
+                    lambda genre, info: arret_demande and self._signaler(
+                        genre, info, arret_demande[0], False))
+            etat = _Etat(os.path.basename(self._chemin or "CanaPlan"), contenu,
+                         self._dossier, appairage, attend=not self._chemin)
             hotes = _adresses_ecoute(self._hote)
             try:
-                serveurs = _ouvrir_serveurs(hotes, self, etat, self._silence,
-                                            self._transfert)
+                serveurs = _ouvrir_serveurs(hotes, self._ports, self, etat,
+                                            self._silence, self._transfert)
             except OSError as erreur:
                 raise ErreurTransfert(
                     "Impossible d'ouvrir le serveur local : %s" % erreur
                 ) from None
             http = serveurs[0]
+            arret_demande.append(http.arret)
+            appels = transfert_appel.Appels(
+                http, lambda genre, info: self._signaler(
+                    genre, info, http.arret, False))
+
+            id_pc = self._registre.id_pc if self._registre is not None else ''
+
+            def sur_reponse(donnees, adresse):
+                port = transfert_appel.lire_reponse(donnees, id_pc)
+                if port is not None:
+                    appels.ajouter(adresse, port)
             fils = []
             for rang, serveur in enumerate(serveurs):
                 serveur.timeout = _PAS
@@ -661,6 +844,16 @@ class ServeurTransfert:
                     target=self._boucle, args=(serveur, rang == 0),
                     name="CanaPlan-transfert", daemon=True))
             try:
+                prises = (transfert_annonce.ouvrir_prises(self._annonce)
+                          if appairage is not None else [])
+                if prises:
+                    fils.append(threading.Thread(
+                        target=transfert_annonce.emettre,
+                        args=(prises, transfert_annonce.message(
+                            self._registre.id_pc, http.server_port),
+                            self._port_annonce, http.arret),
+                        kwargs={"sur_reponse": sur_reponse},
+                        name="CanaPlan-annonce", daemon=True))
                 for fil in fils:
                     fil.start()
             except RuntimeError as erreur:
@@ -669,6 +862,8 @@ class ServeurTransfert:
                     serveur.server_close()
                 raise ErreurTransfert(str(erreur)) from None
             self._http, self._fil = http, fils
+            self._appairage = appairage
+            self._appels = appels
             self._infos = {"port": http.server_port, "jeton": etat.jeton,
                            "cle": _b64(etat.cle)}
             return dict(self._infos)

@@ -675,6 +675,301 @@ def _expr_ordre_cote_libre():
             f"array_get(array({ordres}), {secteur}))")
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+#  Étiquette de tabouret EU/EP posée dans l'axe du branchement
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# Un tabouret est le bout d'un branchement : son étiquette se lit mieux au-delà
+# du tabouret, dans le prolongement de l'axe culotte → tabouret, que de travers
+# sur la voirie ou sur la conduite. À la création du branchement on écrit donc
+# lbl_x / lbl_y sur l'axe, avec lbl_axe = 1.
+#
+# lbl_x / lbl_y sont alors le point d'ANCRAGE du cadre, pas son centre : le
+# cadre s'y accroche par le coin ou le bord qui regarde le tabouret (Hali /
+# Vali tirés de la direction). La ligne de rappel, qui va du point le plus
+# proche du cadre au tabouret, tombe ainsi exactement sur l'axe. Sans le
+# repère lbl_axe, l'ancrage garde son sens historique (centre, Center / Half) :
+# les étiquettes déjà épinglées ou déplacées à la main ne bougent pas.
+LBL_AXE = 'lbl_axe'
+
+#: Écart entre le tabouret et le point d'ancrage du cadre, en unités carte.
+AXE_ECART = 1.2
+#: Pas de recul sur l'axe quand la place est prise.
+AXE_PAS = 0.8
+#: Recul maximal, en largeurs de cadre.
+AXE_RECUL_MAX = 3.0
+# En deçà de ce rapport entre les deux composantes de l'axe, il est
+# considéré comme aligné sur l'autre (l'ancrage passe au milieu du bord).
+_AXE_SEUIL = 0.38
+
+
+def _direction_ecran():
+    """(dx, dy) de l'axe tabouret → ancrage, tels qu'on les voit à l'écran.
+
+    Une planche tournée fait tourner l'axe avec la carte alors que « gauche »
+    et « bas » restent ceux de l'écran : on ajoute la rotation de la carte,
+    comme le faisait déjà l'ordre des positions des compteurs AEP. Sans
+    rotation (@map_rotation absent ou nul) c'est le repère de la carte."""
+    rot = "radians(coalesce(@map_rotation, 0))"
+    dx = f'("{LBL_X}" - x($geometry))'
+    dy = f'("{LBL_Y}" - y($geometry))'
+    return (f'({dx} * cos({rot}) + {dy} * sin({rot}))',
+            f'(-{dx} * sin({rot}) + {dy} * cos({rot}))')
+
+
+def _expr_hali_axe():
+    dx, dy = _direction_ecran()
+    return (f"if(coalesce(\"{LBL_AXE}\", 0) = 1, "
+            f"if(abs({dx}) < {_AXE_SEUIL}*abs({dy}), 'Center', "
+            f"if({dx} > 0, 'Left', 'Right')), 'Center')")
+
+
+def _expr_vali_axe():
+    dx, dy = _direction_ecran()
+    return (f"if(coalesce(\"{LBL_AXE}\", 0) = 1, "
+            f"if(abs({dy}) < {_AXE_SEUIL}*abs({dx}), 'Half', "
+            f"if({dy} > 0, 'Bottom', 'Top')), 'Half')")
+
+
+def _a_etiquette_axe(reseau, role):
+    """EU, EP et AEP : le tabouret (compteur en AEP) est le bout d'un
+    branchement. En AEP, l'ordre des positions du côté libre reste le repli
+    des étiquettes qui n'ont pas de position posée dans l'axe."""
+    return role == 'tabouret' and reseau in ('EU', 'EP', 'AEP')
+
+
+def _poser_alignement_axe(pal):
+    pc = pal.dataDefinedProperties()
+    pc.setProperty(QgsPalLayerSettings.Property.Hali,
+                   QgsProperty.fromExpression(_expr_hali_axe()))
+    pc.setProperty(QgsPalLayerSettings.Property.Vali,
+                   QgsProperty.fromExpression(_expr_vali_axe()))
+    pal.setDataDefinedProperties(pc)
+
+
+def ensure_champ_axe(layer):
+    """Ajoute lbl_axe à une couche de tabourets qui ne l'a pas (projet
+    antérieur). Sans toucher aux données, et sans enregistrer : dans une
+    session d'édition (Magic Box) le champ part avec le reste des modifications,
+    et on ne valide jamais ce que l'utilisateur n'a pas fini."""
+    if layer is None or layer.fields().indexFromName(LBL_AXE) >= 0:
+        return
+    champ = QgsField(LBL_AXE, _INT)
+    if layer.isEditable():
+        layer.addAttribute(champ)
+    else:
+        layer.dataProvider().addAttributes([champ])
+        layer.updateFields()
+
+
+def ensure_etiquette_axe(layer):
+    """Prépare une couche de tabourets EU/EP à recevoir des étiquettes dans
+    l'axe : champ lbl_axe, puis alignement (Hali / Vali) tiré de la direction
+    dans l'étiquetage existant. Idempotent ; la taille, le seuil d'échelle et
+    les champs affichés de l'étiquetage en place sont conservés."""
+    ensure_champ_axe(layer)
+    labeling = layer.labeling()
+    if labeling is None or isinstance(labeling, QgsRuleBasedLabeling):
+        return
+    pal = labeling.settings()
+    dd = pal.dataDefinedProperties()
+    prop = dd.property(QgsPalLayerSettings.Property.Hali)
+    # « map_rotation » : version qui tient compte de la rotation de la carte
+    # (la première version, sans, est mise à niveau au passage).
+    expr = (prop.expressionString() or '') if prop is not None else ''
+    if LBL_AXE in expr and 'map_rotation' in expr:
+        return
+    layer.setLabeling(_mutate_pal(labeling, _poser_alignement_axe))
+    layer.triggerRepaint()
+
+
+def _dimensions_cadre(layer):
+    """(largeur, hauteur, marge) estimées du cadre d'une étiquette de tabouret,
+    en unités carte : 4 lignes de ~18 caractères avec l'étiquetage par défaut.
+    Estimation volontairement un peu large : mieux vaut un cadre qui s'écarte
+    d'un mètre de trop qu'un cadre qui en recouvre un autre."""
+    taille, nb_lignes, nb_car = LABEL_SIZE_MAP_UNITS, 4, 18
+    pal = pal_settings(layer.labeling()) if layer is not None else None
+    if pal is not None:
+        try:
+            if pal.format().sizeUnit() == Qgis.RenderUnit.MapUnits:
+                taille = float(pal.format().size())
+            expr = pal.fieldName or ''
+            nb_lignes = max(1, expr.count('\n') + 1)
+        except (AttributeError, TypeError, ValueError) as _err:
+            errlog.ignored(_err, "etiquettes._dimensions_cadre")
+    pad = taille * (LABEL_PADDING_MAP_UNITS / LABEL_SIZE_MAP_UNITS)
+    largeur = nb_car * taille * 0.62 + 2 * pad
+    hauteur = nb_lignes * taille * 1.35 + 2 * pad
+    return largeur, hauteur, max(0.3, 0.5 * taille)
+
+
+def _boite_axe(lx, ly, ux, uy, larg, haut):
+    """Rectangle (x0, y0, x1, y1) d'un cadre ancré en (lx, ly), même règle
+    que _expr_hali_axe / _expr_vali_axe."""
+    if abs(ux) < _AXE_SEUIL * abs(uy):
+        x0, x1 = lx - larg / 2, lx + larg / 2
+    elif ux > 0:
+        x0, x1 = lx, lx + larg
+    else:
+        x0, x1 = lx - larg, lx
+    if abs(uy) < _AXE_SEUIL * abs(ux):
+        y0, y1 = ly - haut / 2, ly + haut / 2
+    elif uy > 0:
+        y0, y1 = ly, ly + haut
+    else:
+        y0, y1 = ly - haut, ly
+    return (x0, y0, x1, y1)
+
+
+def _recouvrement(a, b, marge):
+    w = min(a[2], b[2]) - max(a[0], b[0]) + marge
+    h = min(a[3], b[3]) - max(a[1], b[1]) + marge
+    return w * h if (w > 0 and h > 0) else 0.0
+
+
+def position_etiquette_axe(layer_tabouret, layer_regard, culotte, tabouret):
+    """Ancrage (x, y) de l'étiquette d'un tabouret dans l'axe culotte → tabouret.
+
+    Part de AXE_ECART au-delà du tabouret et recule sur le même axe, par pas,
+    tant que le cadre recouvrirait un cadre déjà posé (dans l'axe, ou épinglé à
+    la main) ou un ouvrage. Si rien n'est libre dans la limite, garde la
+    position la moins encombrée. None si culotte et tabouret sont confondus.
+    """
+    from qgis.core import QgsPointXY
+    import math
+
+    dx, dy = tabouret.x() - culotte.x(), tabouret.y() - culotte.y()
+    n = math.hypot(dx, dy)
+    if n < 1e-6:
+        return None
+    ux, uy = dx / n, dy / n
+    larg, haut, marge = _dimensions_cadre(layer_tabouret)
+
+    # Obstacles : cadres connus des autres tabourets, et symboles d'ouvrages.
+    obstacles = []
+    i_x = layer_tabouret.fields().indexFromName(LBL_X)
+    i_y = layer_tabouret.fields().indexFromName(LBL_Y)
+    i_a = layer_tabouret.fields().indexFromName(LBL_AXE)
+    for f in layer_tabouret.getFeatures():
+        g = f.geometry()
+        if g is None or g.isEmpty():
+            continue
+        p = g.asPoint()
+        obstacles.append((p.x() - 0.6, p.y() - 0.6, p.x() + 0.6, p.y() + 0.6))
+        if i_x < 0 or i_y < 0:
+            continue
+        lx, ly = f.attribute(i_x), f.attribute(i_y)
+        try:
+            lx, ly = float(lx), float(ly)
+        except (TypeError, ValueError):
+            continue   # étiquette automatique : emplacement inconnu
+        if i_a >= 0 and f.attribute(i_a) == 1:
+            vx, vy = lx - p.x(), ly - p.y()
+            nv = math.hypot(vx, vy) or 1.0
+            obstacles.append(_boite_axe(lx, ly, vx / nv, vy / nv, larg, haut))
+        else:
+            obstacles.append((lx - larg / 2, ly - haut / 2,
+                              lx + larg / 2, ly + haut / 2))
+    if layer_regard is not None:
+        for f in layer_regard.getFeatures():
+            g = f.geometry()
+            if g is None or g.isEmpty():
+                continue
+            p = g.asPoint()
+            obstacles.append((p.x() - 0.6, p.y() - 0.6, p.x() + 0.6, p.y() + 0.6))
+
+    meilleur = None
+    pas = max(AXE_PAS, 0.5 * marge)
+    reculs = int(AXE_RECUL_MAX * max(larg, haut) / pas) + 1
+    for k in range(reculs):
+        g = AXE_ECART + k * pas
+        lx, ly = tabouret.x() + ux * g, tabouret.y() + uy * g
+        boite = _boite_axe(lx, ly, ux, uy, larg, haut)
+        # Le symbole du tabouret lui-même (au bord de l'axe) n'est pas un obstacle.
+        pen = sum(_recouvrement(boite, o, marge) for o in obstacles
+                  if not (abs((o[0] + o[2]) / 2 - tabouret.x()) < 0.7
+                          and abs((o[1] + o[3]) / 2 - tabouret.y()) < 0.7))
+        if meilleur is None or pen < meilleur[0] - 1e-9:
+            meilleur = (pen, lx, ly)
+        if pen == 0:
+            break
+    return QgsPointXY(meilleur[1], meilleur[2])
+
+
+def _dans_l_axe(culotte, tabouret, ancrage):
+    """L'ancrage est-il encore au-delà du tabouret, sur l'axe du branchement ?"""
+    ux, uy = tabouret.x() - culotte.x(), tabouret.y() - culotte.y()
+    n = (ux * ux + uy * uy) ** 0.5
+    if n < 1e-6:
+        return True   # pas d'axe : rien à recaler
+    vx, vy = ancrage[0] - tabouret.x(), ancrage[1] - tabouret.y()
+    ecart = abs(ux * vy - uy * vx) / n
+    return ecart <= 0.05 and (ux * vx + uy * vy) / n >= AXE_ECART - 0.05
+
+
+def recaler_etiquettes_axe(tabourets, branchements, regards, neufs=()):
+    """Au retour du terrain (CanaTopo) : remet dans l'axe les étiquettes des
+    tabourets que la tablette a déplacés, et y place celles des tabourets
+    qu'elle a créés (`neufs` : leurs fid). Une étiquette placée à la main
+    (lbl_axe vide) ou automatique d'un tabouret déjà connu ne bouge pas.
+    Écrit dans la source (couches hors édition). Rend le nombre d'étiquettes
+    posées."""
+    from qgis.core import QgsPointXY
+    if tabourets is None or branchements is None or tabourets.isEditable():
+        return 0
+    axes = []   # (culotte, tabouret) de chaque branchement
+    for f in branchements.getFeatures():
+        g = f.geometry()
+        if g is None or g.isEmpty():
+            continue
+        sommets = [QgsPointXY(p) for p in g.vertices()]
+        axes.append((sommets[0], sommets[-1]))
+
+    def nombre(f, champ):
+        try:
+            return float(f[champ])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    neufs, a_poser = set(neufs), []
+    a_champ_axe = tabourets.fields().indexFromName(LBL_AXE) >= 0
+    for f in tabourets.getFeatures():
+        g = f.geometry()
+        if g is None or g.isEmpty():
+            continue
+        pt = QgsPointXY(g.asPoint())
+        culottes = [c for c, t in axes if t.distance(pt) <= 0.05]
+        if not culottes:
+            continue
+        x, y = nombre(f, LBL_X), nombre(f, LBL_Y)
+        if x is None or y is None:
+            if f.id() in neufs:
+                a_poser.append((f.id(), culottes[0], pt))
+        elif a_champ_axe and nombre(f, LBL_AXE) == 1 and not any(
+                _dans_l_axe(c, pt, (x, y)) for c in culottes):
+            a_poser.append((f.id(), culottes[0], pt))
+    if not a_poser:
+        return 0
+
+    ensure_etiquette_axe(tabourets)
+    champs = tabourets.fields()
+    ix, iy, ia = (champs.indexFromName(c) for c in (LBL_X, LBL_Y, LBL_AXE))
+    if min(ix, iy, ia) < 0:
+        return 0
+    source = tabourets.dataProvider()
+    # Anciennes places libérées d'abord : elles ne doivent gêner personne.
+    source.changeAttributeValues({fid: {ix: None, iy: None, ia: None} for fid, _c, _t in a_poser})
+    poses = 0
+    for fid, culotte, pt in a_poser:
+        pos = position_etiquette_axe(tabourets, regards, culotte, pt)
+        if pos is not None and source.changeAttributeValues(
+                {fid: {ix: pos.x(), iy: pos.y(), ia: 1}}):
+            poses += 1
+    tabourets.triggerRepaint()
+    return poses
+
+
 #: Écart maximal d'une étiquette de point à son ouvrage, en unités carte,
 #: quand les positions proches sont occupées.
 LABEL_DISTANCE_MAX_MAP_UNITS = 8.0
@@ -731,6 +1026,13 @@ def _make_point_labeling(reseau, role, expression, size=LABEL_SIZE_MAP_UNITS,
     # places proches sont prises, l'étiquette s'écarte et son connecteur
     # s'allonge, au lieu de disparaître (QGIS 3.38+).
     pal.placement = Qgis.LabelPlacement.OrderedPositionsAroundPoint
+    if _a_etiquette_axe(reseau, role):
+        # Étiquette posée dans l'axe du branchement : ancrage par le coin ou
+        # le bord qui regarde le tabouret (lbl_axe = 1), centre sinon.
+        pc.setProperty(QgsPalLayerSettings.Property.Hali,
+                       QgsProperty.fromExpression(_expr_hali_axe()))
+        pc.setProperty(QgsPalLayerSettings.Property.Vali,
+                       QgsProperty.fromExpression(_expr_vali_axe()))
     if reseau == 'AEP' and role == 'tabouret':
         # Compteur : du côté opposé à la conduite, lu dans l'orientation
         # du branchement (28/09/2026).
@@ -798,6 +1100,8 @@ def apply_etiquettes(layer, role, reseau=None, size=None, unit=None,
     min_scale   : None → seuil déduit de la taille (voir default_min_scale).
     """
     _ensure_label_fields(layer, role)
+    if _a_etiquette_axe(reseau, role):
+        ensure_champ_axe(layer)
     _reset_label_visibility(layer)
 
     if size is None or unit is None:

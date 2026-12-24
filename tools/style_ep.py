@@ -14,8 +14,9 @@ champ vide n'efface jamais un ouvrage du plan.
 import os
 
 from qgis.core import (
-    Qgis, QgsRuleBasedRenderer, QgsSymbol, QgsSimpleMarkerSymbolLayer,
-    QgsSvgMarkerSymbolLayer, QgsWkbTypes,
+    Qgis, QgsProperty, QgsRuleBasedRenderer, QgsSymbol,
+    QgsSimpleMarkerSymbolLayer, QgsSvgMarkerSymbolLayer, QgsSymbolLayer,
+    QgsWkbTypes,
 )
 
 from . import reseaux as R
@@ -40,13 +41,16 @@ def symbole_regard(couleur):
     return symbol
 
 
-def _symbole_svg(nom, taille, couleur):
+def _symbole_svg(nom, taille, couleur, angle=None):
     sl = QgsSvgMarkerSymbolLayer(chemin_svg(nom), taille)
     sl.setSizeUnit(Qgis.RenderUnit.MapUnits)
     sl.setFillColor(couleur)
     sl.setStrokeColor(couleur)
     sl.setStrokeWidth(0.05)
     sl.setStrokeWidthUnit(Qgis.RenderUnit.MapUnits)
+    if angle:
+        sl.setDataDefinedProperty(QgsSymbolLayer.Property.PropertyAngle,
+                                  QgsProperty.fromExpression(angle))
     sym = QgsSymbol.defaultSymbol(QgsWkbTypes.GeometryType.PointGeometry)
     sym.changeSymbolLayer(0, sl)
     return sym
@@ -55,9 +59,12 @@ def _symbole_svg(nom, taille, couleur):
 def appliquer_style_regard_ep(layer, couleur):
     """Rendu par règles des regards EP : équipements en SVG, reste en cercle."""
     racine = QgsRuleBasedRenderer.Rule(None)
+    # Équipement levé sur CanaTopo : tourné comme sur le terrain.
+    angle = ('coalesce("ct_a", 0)' if layer.fields().indexOf('ct_a') >= 0
+             else None)
     for code, (nom, taille) in R.EP_EQUIPEMENT_TYPES.items():
         racine.appendChild(QgsRuleBasedRenderer.Rule(
-            _symbole_svg(nom, taille, couleur), 0, 0,
+            _symbole_svg(nom, taille, couleur, angle), 0, 0,
             f"\"type\" = '{code}'", R.libelle_type_ep(code)))
     codes = ", ".join(f"'{c}'" for c in R.EP_EQUIPEMENT_TYPES)
     racine.appendChild(QgsRuleBasedRenderer.Rule(

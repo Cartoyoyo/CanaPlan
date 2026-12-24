@@ -1,6 +1,7 @@
 # tools/projet_bet.py
 import json
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -102,6 +103,50 @@ def _copy_to_memory(layer):
 _PREFIX = "CanaPlan/"
 _ROLES  = ('conduite', 'branchement', 'regard', 'tabouret')
 _RESEAUX = ('EU', 'EP', 'AEP')   # AEP facultatif : absent des .bet d'assainissement
+
+
+# ── Photos des fiches CanaTopo (dossier photos/ du .bet) ─────────────────────
+# CanaPlan ne les lit pas : il les conserve à côté du GeoPackage de session et
+# les remet dans l'archive. Noms simples seulement, taille et nombre bornés.
+_PHOTOS_DIR = 'photos'
+_PHOTO_NOM = re.compile(r'(?:index\.json|[A-Za-z0-9_-]{1,80}\.(?:jpg|png|webp))\Z')
+_PHOTO_MAX = 8 * 1024 * 1024
+_PHOTOS_MAX = 1001                      # 1000 photos et leur index
+
+
+def _extraire_photos(zf, dossier):
+    """Copie photos/ de l'archive dans `dossier`. Une photo illisible est
+    passée : elle n'empêche jamais d'ouvrir le projet."""
+    prefixe, n = _PHOTOS_DIR + '/', 0
+    for info in zf.infolist():
+        nom = info.filename[len(prefixe):]
+        if (not info.filename.startswith(prefixe) or not _PHOTO_NOM.match(nom)
+                or info.file_size > _PHOTO_MAX or n >= _PHOTOS_MAX):
+            continue
+        try:
+            donnees = zf.read(info)
+            os.makedirs(os.path.join(dossier, _PHOTOS_DIR), exist_ok=True)
+            with open(os.path.join(dossier, _PHOTOS_DIR, nom), 'wb') as f:
+                f.write(donnees)
+            n += 1
+        except Exception as _err:
+            errlog.ignored(_err, "projet_bet._extraire_photos")
+
+
+def _photos_de_session():
+    """(nom dans l'archive, chemin) des photos du projet ouvert : celles qui
+    accompagnent le GeoPackage de session extrait d'un .bet. Rien pour un projet
+    neuf (couches en mémoire) ni pour un .bet v1 (GeoPackage à côté du .bet)."""
+    gpkg = gpkg_de_session()
+    if not gpkg:
+        return []
+    dossier = os.path.dirname(gpkg)
+    photos = os.path.join(dossier, _PHOTOS_DIR)
+    if (not os.path.basename(dossier).startswith(_TEMP_PREFIX)
+            or not os.path.isdir(photos)):
+        return []
+    return [(_PHOTOS_DIR + '/' + nom, os.path.join(photos, nom))
+            for nom in sorted(os.listdir(photos)) if _PHOTO_NOM.match(nom)]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -349,6 +394,10 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
     """
     plugin._cleanup_tools()
 
+    # Avant le retrait des couches : c'est leur GeoPackage qui dit où sont les
+    # photos du projet ouvert.
+    photos = _photos_de_session()
+
     s         = QSettings()
     project   = QgsProject.instance()
     ctx       = project.transformContext()
@@ -565,6 +614,9 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
             for arcname, src in fonds_files:
                 if os.path.exists(src):
                     zf.write(src, arcname)
+            for arcname, src in photos:     # images déjà compressées
+                if os.path.exists(src):
+                    zf.write(src, arcname, compress_type=zipfile.ZIP_STORED)
     except Exception as e:
         progress.close()
         _remove_temp_gpkg(gpkg_temp)
@@ -586,6 +638,7 @@ def _do_save(plugin, iface, gpkg_temp, bet_path, silencieux=False):
     try:
         with zipfile.ZipFile(bet_path, 'r') as zf:
             zf.extract("data.gpkg", tmp_dir)
+            _extraire_photos(zf, tmp_dir)
     except Exception as e:
         progress.close()
         QMessageBox.critical(
@@ -710,6 +763,41 @@ def save_projet_sous(plugin, iface):
 #  Charger
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _tabourets_du_terrain(layer, bet_data, uid_ailleurs):
+    """fid des tabourets créés par CanaTopo dans un .bet qui en revient, à lire
+    AVANT que les uid ne soient complétés : la tablette n'en écrit pas.
+
+    Rend (fid, sûr). Aucun uid nulle part : projet né sur la tablette ou ancien
+    projet CanaPlan ; `_recaler_etiquettes_terrain` tranche une fois tout chargé."""
+    if not bet_data.get('terrain'):
+        return set(), True
+    from .uid_objets import CHAMP, _vide
+    if layer.fields().indexOf(CHAMP) >= 0:
+        return {f.id() for f in layer.getFeatures() if _vide(f[CHAMP])}, True
+    return {f.id() for f in layer.getFeatures()}, uid_ailleurs
+
+
+def _recaler_etiquettes_terrain(project, neufs, bet_data):
+    """Étiquettes des tabourets déplacés ou créés sur la tablette : dans l'axe.
+
+    Sans uid, un tabouret n'est tenu pour neuf que si TOUS les objets du projet
+    viennent de la tablette : projet né dans CanaTopo (« origine »), ou avant
+    CanaTopo 2.2.2 autant d'objets créés (« crees ») que d'objets présents."""
+    from .layer_keys import get_layer_id
+    from ..gui.etiquettes import recaler_etiquettes_axe
+    couches = {(reseau, role): project.mapLayer(get_layer_id(role, reseau) or '')
+               for reseau in _RESEAUX for role in _ROLES}
+    total = sum(c.featureCount() for c in couches.values() if c is not None)
+    terrain = bet_data['terrain']
+    ne_sur_tablette = bet_data.get('origine') == 'CanaTopo' or (
+        isinstance(terrain, dict) and terrain.get('crees') == total)
+    for reseau in _RESEAUX:
+        fids, sur = neufs.get(reseau, (set(), True))
+        recaler_etiquettes_axe(
+            couches[reseau, 'tabouret'], couches[reseau, 'branchement'],
+            couches[reseau, 'regard'], fids if sur or ne_sur_tablette else ())
+
+
 def load_projet(plugin, iface, bet_path=None):
     """Charge un projet depuis un fichier .bet (v2 ZIP ou v1 JSON legacy).
 
@@ -782,6 +870,8 @@ def load_projet(plugin, iface, bet_path=None):
     label_display_prefs = bet_data.get('label_display_prefs')
     errors            = []
     loaded            = 0
+    neufs_terrain     = {}      # réseau -> fid des tabourets créés sur la tablette
+    uid_ailleurs      = False   # au moins une table du .bet a déjà des uid
 
     from ..gui.etiquettes import apply_etiquettes
 
@@ -811,6 +901,10 @@ def load_projet(plugin, iface, bet_path=None):
                                       couche=layer_name))
                 continue
 
+            uid_ailleurs = uid_ailleurs or new_layer.fields().indexOf('uid') >= 0
+            if role == 'tabouret':
+                neufs_terrain[reseau] = _tabourets_du_terrain(
+                    new_layer, bet_data, uid_ailleurs)
             plugin._apply_style(new_layer, role, reseau)
             try:
                 apply_etiquettes(new_layer, role, reseau)
@@ -876,6 +970,16 @@ def load_projet(plugin, iface, bet_path=None):
             action_force.blockSignals(False)
     except Exception as e:
         errors.append(i18n.tr('bet_err_prefs_etiquettes', detail=e))
+
+    # Retour de CanaTopo : après la taille des étiquettes, dont dépend leur
+    # place. Au prochain enregistrement le .bet n'a plus sa marque « terrain » :
+    # le recalage ne se refait donc pas à chaque ouverture.
+    if bet_data.get('terrain'):
+        try:
+            _recaler_etiquettes_terrain(project, neufs_terrain,
+                                        bet_data)
+        except Exception as _err:
+            errlog.ignored(_err, "projet_bet.load_projet:etiquettes_terrain")
 
     # Centrer la vue sur l'étendue des couches chargées
     canvas     = iface.mapCanvas()
@@ -957,9 +1061,18 @@ def _load_v2(plugin, iface, bet_path):
     try:
         from . import fonds_plan
         with zipfile.ZipFile(bet_path, 'r') as zf:
+            _extraire_photos(zf, tmp_dir)
             fonds_plan.extract_into(zf, tmp_dir)
     except Exception as _err:
         errlog.ignored(_err, "projet_bet._load_v2:678")
+
+    # Grilles et avaloirs levés sur la tablette : de vrais équipements EP,
+    # écrits dans le GeoPackage extrait avant que les couches ne soient lues.
+    try:
+        from . import avaloirs_terrain
+        avaloirs_terrain.convertir(tmp_dir, bet_data)
+    except Exception as _err:
+        errlog.ignored(_err, "projet_bet._load_v2:avaloirs")
 
     gpkg_path = os.path.join(tmp_dir, "data.gpkg")
     return gpkg_path, bet_data
